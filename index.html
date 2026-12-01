@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Smart Money Flow Monitor v5.0 — Consolidated Intelligence Terminal</title>
+  <title>Smart Money Flow Monitor v5.1 — Consolidated Intelligence Terminal</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -42,7 +42,7 @@
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-sm sm:text-base font-bold tracking-tight text-white">Smart Money Flow Monitor</h1>
-            <span class="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">v5.0 Consolidated</span>
+            <span class="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">v5.1 Debugged</span>
             <span id="feedBadge" class="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">Feed: Syncing...</span>
           </div>
           <p class="text-[11px] text-slate-400">Unified Confluence Engine • Continuous Backtest & Adaptive Learning Loop</p>
@@ -57,6 +57,7 @@
       </nav>
 
       <div class="flex items-center gap-2">
+        <button type="button" id="btnResetState" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition" title="Reset cached local state to clean defaults">Reset State</button>
         <button type="button" id="btnRefreshAll" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition">↻ Sync & Run Loop</button>
       </div>
     </div>
@@ -102,9 +103,10 @@
           <div class="flex flex-wrap items-center gap-3 text-slate-300">
             <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="optMa" checked class="rounded accent-blue-500" /> 50/100/200 MAs</label>
             <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="optBb" checked class="rounded accent-sky-400" /> Bollinger (20,2)</label>
+            <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="optZones" checked class="rounded accent-emerald-400" /> Buy/Trim Zones</label>
             <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="optPvsra" checked class="rounded accent-purple-500" /> PVSRA Climax</label>
             <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="optSfp" checked class="rounded accent-amber-400" /> SFP Trap</label>
-            <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="optSth" checked class="rounded accent-emerald-400" /> STH Value Zone</label>
+            <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="optSth" class="rounded accent-emerald-400" /> STH Band</label>
             <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="optPowerLaw" class="rounded accent-pink-400" /> Power Law (BTC)</label>
           </div>
           <div id="drawHint" class="text-slate-400 italic">Drag chart to pan • Scroll to zoom • Select Horiz/Trendline to plot custom levels</div>
@@ -273,7 +275,7 @@
   </main>
 
   <script>
-    const STORAGE_KEY = 'smfm_v5_state_v2';
+    const STORAGE_KEY = 'smfm_v5_state_v3';
 
     const DEFAULT_STATE = {
       selectedAsset: 'BTC',
@@ -316,14 +318,21 @@
       SEI: 'Sei', HBAR: 'Hedera', HYPE: 'Hyperliquid', XRP: 'XRP', ONDO: 'Ondo'
     };
 
+    function isValidTickerKey(k) {
+      if (typeof k !== 'string') return false;
+      const clean = k.trim().toUpperCase();
+      return /^[A-Z]{2,12}$/.test(clean) && !/^\d+$/.test(clean);
+    }
+
     function numOr(val, fallback) {
       const n = Number(val);
       return Number.isFinite(n) ? n : fallback;
     }
 
     function normalizeAsset(ticker, raw = {}) {
-      const base = DEFAULT_STATE.assets[ticker] || {
-        name: ASSET_NAMES[ticker] || ticker,
+      const upper = String(ticker || '').trim().toUpperCase();
+      const base = DEFAULT_STATE.assets[upper] || {
+        name: ASSET_NAMES[upper] || upper,
         class: 'high-beta',
         alpha: 0.12,
         weight: 0.0,
@@ -335,39 +344,66 @@
         weights: { val: 0.22, str: 0.23, flow: 0.30, qnt: 0.25 },
         accuracy: 88.0
       };
-      const cls = raw.class === 'macro' ? 'macro' : (raw.class === 'high-beta' ? 'high-beta' : base.class);
+      const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+      const cls = src.class === 'macro' ? 'macro' : (src.class === 'high-beta' ? 'high-beta' : base.class);
       const defaultW = cls === 'macro'
         ? { val: 0.32, str: 0.28, flow: 0.22, qnt: 0.18 }
         : { val: 0.22, str: 0.23, flow: 0.30, qnt: 0.25 };
-      const rw = raw.weights || {};
+      const rw = (src.weights && typeof src.weights === 'object') ? src.weights : {};
+      const spotVal = numOr(src.spot, base.spot);
       return {
-        name: String(raw.name || base.name || ticker),
+        name: String(src.name || base.name || upper),
         class: cls,
-        alpha: numOr(raw.alpha, cls === 'macro' ? 0.08 : 0.12),
-        weight: numOr(raw.weight, base.weight),
-        spot: numOr(raw.spot, base.spot) > 0 ? numOr(raw.spot, base.spot) : base.spot,
-        mvrv: numOr(raw.mvrv, base.mvrv),
-        winST: Math.round(numOr(raw.winST, base.winST)),
-        winMT: Math.round(numOr(raw.winMT, base.winMT)),
-        winLT: Math.round(numOr(raw.winLT, base.winLT)),
+        alpha: numOr(src.alpha, cls === 'macro' ? 0.08 : 0.12),
+        weight: numOr(src.weight, base.weight),
+        spot: spotVal > 0 ? spotVal : base.spot,
+        mvrv: numOr(src.mvrv, base.mvrv),
+        winST: Math.round(numOr(src.winST, base.winST)),
+        winMT: Math.round(numOr(src.winMT, base.winMT)),
+        winLT: Math.round(numOr(src.winLT, base.winLT)),
         weights: {
           val: numOr(rw.val, defaultW.val),
           str: numOr(rw.str, defaultW.str),
           flow: numOr(rw.flow, defaultW.flow),
           qnt: numOr(rw.qnt, defaultW.qnt)
         },
-        accuracy: +numOr(raw.accuracy, base.accuracy).toFixed(2)
+        accuracy: +numOr(src.accuracy, base.accuracy).toFixed(2)
       };
     }
 
     function normalizeAssetsMap(rawAssets = {}) {
       const result = {};
-      const keys = new Set([...Object.keys(DEFAULT_STATE.assets), ...Object.keys(rawAssets || {})]);
-      keys.forEach((t) => {
-        const upper = String(t).toUpperCase();
-        result[upper] = normalizeAsset(upper, rawAssets[t] || rawAssets[upper] || {});
+      Object.keys(DEFAULT_STATE.assets).forEach((t) => {
+        result[t] = normalizeAsset(t, DEFAULT_STATE.assets[t]);
       });
+      if (rawAssets && typeof rawAssets === 'object') {
+        Object.keys(rawAssets).forEach((k) => {
+          if (!isValidTickerKey(k)) return;
+          const upper = k.trim().toUpperCase();
+          result[upper] = normalizeAsset(upper, rawAssets[k]);
+        });
+      }
       return result;
+    }
+
+    function sanitizeCandles(list) {
+      if (!Array.isArray(list)) return [];
+      const map = new Map();
+      for (const c of list) {
+        if (!c || typeof c !== 'object') continue;
+        const t = Math.floor(numOr(c.time, NaN));
+        const o = numOr(c.open, NaN);
+        const h = numOr(c.high, NaN);
+        const l = numOr(c.low, NaN);
+        const cl = numOr(c.close, NaN);
+        const v = Math.max(0, numOr(c.volume, 0));
+        if (!Number.isFinite(t) || t <= 0) continue;
+        if (![o, h, l, cl].every((x) => Number.isFinite(x) && x > 0)) continue;
+        const high = Math.max(o, h, cl);
+        const low = Math.min(o, l, cl);
+        map.set(t, { time: t, open: o, high, low, close: cl, volume: v });
+      }
+      return Array.from(map.values()).sort((a, b) => a.time - b.time);
     }
 
     function loadState() {
@@ -382,7 +418,7 @@
           ...parsed,
           selectedAsset,
           assets,
-          drawings: parsed.drawings || {},
+          drawings: (parsed.drawings && typeof parsed.drawings === 'object') ? parsed.drawings : {},
           signalsLog: Array.isArray(parsed.signalsLog) && parsed.signalsLog.length ? parsed.signalsLog : structuredClone(DEFAULT_STATE.signalsLog),
           macroEvents: Array.isArray(parsed.macroEvents) && parsed.macroEvents.length ? parsed.macroEvents : structuredClone(DEFAULT_STATE.macroEvents),
           posts: Array.isArray(parsed.posts) && parsed.posts.length ? parsed.posts : structuredClone(DEFAULT_STATE.posts)
@@ -403,24 +439,28 @@
         const res = await fetch(`./state/last_run.json?t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) throw new Error('No backend state file');
         const remote = await res.json();
-        if (!remote || !remote.assets) return;
+        if (!remote || !remote.assets || typeof remote.assets !== 'object') return;
 
-        Object.keys(remote.assets).forEach((t) => {
-          const upper = String(t).toUpperCase();
-          const rAsset = remote.assets[t] || {};
+        Object.keys(remote.assets).forEach((k) => {
+          if (!isValidTickerKey(k)) return;
+          const upper = k.trim().toUpperCase();
+          const rAsset = remote.assets[k] || {};
           const existing = normalizeAsset(upper, state.assets[upper] || {});
+          const rSpot = numOr(rAsset.spot, 0);
           state.assets[upper] = normalizeAsset(upper, {
             ...existing,
             weights: rAsset.weights || existing.weights,
             accuracy: rAsset.accuracy ?? existing.accuracy,
-            spot: numOr(rAsset.spot, 0) > 0 ? numOr(rAsset.spot, existing.spot) : existing.spot,
+            spot: rSpot > 0 ? rSpot : existing.spot,
             mvrv: numOr(rAsset.mvrv, existing.mvrv)
           });
         });
 
         if (Array.isArray(remote.signalsLog) && remote.signalsLog.length) {
           const byId = new Map((state.signalsLog || []).map((s) => [s.id, s]));
-          remote.signalsLog.forEach((s) => byId.set(s.id, { ...(byId.get(s.id) || {}), ...s }));
+          remote.signalsLog.forEach((s) => {
+            if (s && s.id) byId.set(s.id, { ...(byId.get(s.id) || {}), ...s });
+          });
           state.signalsLog = Array.from(byId.values());
         }
 
@@ -432,57 +472,85 @@
     }
 
     const candleCache = {};
+    let needsFitContent = true;
 
     function tfSeconds(tf) {
       return { '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400, '1w': 604800, '1M': 2592000, '1Y': 31536000 }[tf] || 86400;
     }
 
-    function generateFallbackKlines(basePrice, tf, count = 260) {
+    function hashSeed(str) {
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return (h >>> 0) / 4294967295;
+    }
+
+    function generateFallbackKlines(ticker, basePrice, tf, count = 240) {
       const safeBase = numOr(basePrice, 1) > 0 ? numOr(basePrice, 1) : 1;
       const step = tfSeconds(tf);
       const now = Math.floor(Date.now() / 1000);
-      let price = safeBase * 0.90;
+      const seed = hashSeed(`${ticker}_${tf}`);
       const out = [];
+      let prevClose = safeBase * (0.91 + seed * 0.04);
+
       for (let i = 0; i < count; i++) {
         const time = now - (count - 1 - i) * step;
-        const cycle = Math.sin(i / 13) * 0.025 + Math.cos(i / 29) * 0.03;
-        const drift = (i / count) * 0.12;
-        const open = price;
-        const close = Math.max(0.000001, safeBase * (0.86 + drift + cycle));
-        const spike = (i % 27 === 0) ? 1.032 : 1.012;
-        const dip = (i % 19 === 0) ? 0.968 : 0.988;
-        const high = Math.max(open, close) * spike;
-        const low = Math.min(open, close) * dip;
-        const volBase = tf === '15m' || tf === '30m' ? 800 : 12000;
-        const volume = volBase * (0.7 + Math.abs(Math.sin(i * 1.7)) * 1.8 + (i % 23 === 0 ? 2.4 : 0));
-        out.push({ time, open: +open.toFixed(6), high: +high.toFixed(6), low: +low.toFixed(6), close: +close.toFixed(6), volume: +volume.toFixed(2) });
-        price = close;
+        const wave1 = Math.sin((i + seed * 40) / 11) * 0.022;
+        const wave2 = Math.cos((i + seed * 25) / 27) * 0.028;
+        const trend = ((i / Math.max(1, count - 1)) - 0.5) * 0.14;
+        const targetClose = Math.max(0.000001, safeBase * (0.95 + trend + wave1 + wave2));
+        const open = prevClose;
+        const close = i === count - 1 ? safeBase : targetClose;
+
+        const bodyHigh = Math.max(open, close);
+        const bodyLow = Math.min(open, close);
+        const wickUp = (i % 23 === 0) ? 1.035 : (1.005 + 0.012 * Math.abs(Math.sin(i * 2.1 + seed * 10)));
+        const wickDn = (i % 17 === 0) ? 0.965 : (0.995 - 0.012 * Math.abs(Math.cos(i * 1.9 + seed * 8)));
+
+        const high = Math.max(bodyHigh, bodyHigh * wickUp);
+        const low = Math.max(0.000001, Math.min(bodyLow, bodyLow * wickDn));
+        const volBase = (tf === '15m' || tf === '30m' || tf === '1h') ? 1500 : 25000;
+        const climaxMult = (i % 23 === 0 || i % 17 === 0) ? 2.4 : 1.0;
+        const volume = volBase * climaxMult * (0.65 + 0.9 * Math.abs(Math.sin(i * 1.37 + seed * 5)));
+
+        out.push({
+          time,
+          open: +open.toFixed(6),
+          high: +high.toFixed(6),
+          low: +low.toFixed(6),
+          close: +close.toFixed(6),
+          volume: +volume.toFixed(2)
+        });
+        prevClose = close;
       }
-      return out;
+      return sanitizeCandles(out);
     }
 
     function aggregateToYearly(monthlyCandles) {
-      const buckets = {};
-      monthlyCandles.forEach((c) => {
+      const buckets = new Map();
+      for (const c of monthlyCandles) {
         const yr = new Date(c.time * 1000).getUTCFullYear();
-        const ts = Date.UTC(yr, 0, 1) / 1000;
-        if (!buckets[ts]) buckets[ts] = { time: ts, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume };
-        else {
-          buckets[ts].high = Math.max(buckets[ts].high, c.high);
-          buckets[ts].low = Math.min(buckets[ts].low, c.low);
-          buckets[ts].close = c.close;
-          buckets[ts].volume += c.volume;
+        const ts = Math.floor(Date.UTC(yr, 0, 1) / 1000);
+        const prev = buckets.get(ts);
+        if (!prev) {
+          buckets.set(ts, { time: ts, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume });
+        } else {
+          prev.high = Math.max(prev.high, c.high);
+          prev.low = Math.min(prev.low, c.low);
+          prev.close = c.close;
+          prev.volume += c.volume;
         }
-      });
-      return Object.values(buckets).sort((a, b) => a.time - b.time);
+      }
+      return sanitizeCandles(Array.from(buckets.values()));
     }
 
     async function fetchKlines(ticker, tf) {
-      const upper = String(ticker).toUpperCase();
+      const upper = String(ticker).trim().toUpperCase();
       const cacheKey = `${upper}_${tf}`;
       const asset = normalizeAsset(upper, state.assets[upper]);
       state.assets[upper] = asset;
-      const baseSpot = asset.spot;
       const symbol = `${upper}USDT`;
 
       try {
@@ -490,30 +558,31 @@
           const res = await fetch(`https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=1M&limit=120`);
           if (!res.ok) throw new Error('HTTP');
           const rows = await res.json();
-          const mCandles = rows.map((r) => ({
-            time: Math.floor(r[0] / 1000), open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5]
-          })).filter((c) => Number.isFinite(c.close) && c.close > 0);
+          const mCandles = sanitizeCandles(rows.map((r) => ({
+            time: Math.floor(Number(r[0]) / 1000),
+            open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]), volume: Number(r[5])
+          })));
           const yrCandles = aggregateToYearly(mCandles);
-          if (yrCandles.length > 0) {
+          if (yrCandles.length >= 2) {
             candleCache[cacheKey] = yrCandles;
             return { candles: yrCandles, live: true };
           }
         } else {
-          const res = await fetch(`https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${tf}&limit=300`);
+          const res = await fetch(`https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${tf}&limit=250`);
           if (!res.ok) throw new Error('HTTP');
           const rows = await res.json();
-          if (!Array.isArray(rows) || !rows.length) throw new Error('Empty');
-          const candles = rows.map((r) => ({
-            time: Math.floor(r[0] / 1000), open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5]
-          })).filter((c) => Number.isFinite(c.close) && c.close > 0);
-          if (candles.length > 0) {
+          const candles = sanitizeCandles(rows.map((r) => ({
+            time: Math.floor(Number(r[0]) / 1000),
+            open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]), volume: Number(r[5])
+          })));
+          if (candles.length >= 2) {
             candleCache[cacheKey] = candles;
             return { candles, live: true };
           }
         }
       } catch (_) {}
 
-      const fallback = generateFallbackKlines(baseSpot, tf, 260);
+      const fallback = generateFallbackKlines(upper, asset.spot, tf, 240);
       candleCache[cacheKey] = fallback;
       return { candles: fallback, live: false };
     }
@@ -522,10 +591,13 @@
       if (!Array.isArray(candles) || candles.length === 0) return [];
       const p = Math.max(1, Math.min(period, candles.length));
       const res = [];
-      for (let i = p - 1; i < candles.length; i++) {
-        let sum = 0;
-        for (let j = i - p + 1; j <= i; j++) sum += numOr(candles[j].close, 0);
-        res.push({ time: candles[i].time, value: +(sum / p).toFixed(6) });
+      let sum = 0;
+      for (let i = 0; i < candles.length; i++) {
+        sum += candles[i].close;
+        if (i >= p) sum -= candles[i - p].close;
+        if (i >= p - 1) {
+          res.push({ time: candles[i].time, value: +(sum / p).toFixed(6) });
+        }
       }
       return res;
     }
@@ -535,31 +607,31 @@
       const p = Math.max(1, Math.min(period, candles.length));
       const upper = [], mid = [], lower = [];
       for (let i = p - 1; i < candles.length; i++) {
-        const slice = candles.slice(i - p + 1, i + 1).map((c) => numOr(c.close, 0));
+        const slice = candles.slice(i - p + 1, i + 1).map((c) => c.close);
         const mean = slice.reduce((a, b) => a + b, 0) / p;
-        const sd = Math.sqrt(slice.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / p);
+        const variance = slice.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / p;
+        const sd = Math.sqrt(variance);
         const t = candles[i].time;
         mid.push({ time: t, value: +mean.toFixed(6) });
         upper.push({ time: t, value: +(mean + mult * sd).toFixed(6) });
-        lower.push({ time: t, value: +(mean - mult * sd).toFixed(6) });
+        lower.push({ time: t, value: +Math.max(0.000001, mean - mult * sd).toFixed(6) });
       }
       return { upper, mid, lower };
     }
 
     function analyzeCandles(ticker, candles, rawAsset) {
       const asset = normalizeAsset(ticker, rawAsset);
-      const list = Array.isArray(candles) && candles.length ? candles : generateFallbackKlines(asset.spot, state.selectedTf, 60);
+      const list = sanitizeCandles(candles).length ? sanitizeCandles(candles) : generateFallbackKlines(ticker, asset.spot, state.selectedTf, 120);
       const n = list.length;
-      const last = list[n - 1] || { close: asset.spot, open: asset.spot, high: asset.spot, low: asset.spot, volume: 1 };
-      const price = numOr(last.close, asset.spot) > 0 ? numOr(last.close, asset.spot) : asset.spot;
+      const last = list[n - 1];
+      const price = last.close > 0 ? last.close : asset.spot;
 
+      // 1. PVSRA Climax & Volume Flow
       const volSlice = list.slice(Math.max(0, n - 21), n - 1);
-      const avgVol = volSlice.length ? volSlice.reduce((a, b) => a + numOr(b.volume, 0), 0) / volSlice.length : numOr(last.volume, 1);
-      const volRatio = avgVol > 0 ? (numOr(last.volume, avgVol) / avgVol) : 1;
-      const highV = Math.max(numOr(last.high, price), price);
-      const lowV = Math.min(numOr(last.low, price), price);
-      const range = Math.max(highV - lowV, price * 0.0001);
-      const closePos = (price - lowV) / range;
+      const avgVol = volSlice.length ? volSlice.reduce((a, b) => a + b.volume, 0) / volSlice.length : (last.volume || 1);
+      const volRatio = avgVol > 0 ? (last.volume / avgVol) : 1;
+      const range = Math.max(last.high - last.low, price * 0.0001);
+      const closePos = (last.close - last.low) / range;
 
       let pvsraStatus = 'Normal Flow';
       let flowScore = 0;
@@ -569,40 +641,45 @@
       } else if (volRatio >= 2.0 && closePos <= 0.45) {
         pvsraStatus = 'PVSRA Distribution Climax';
         flowScore -= 60;
-      } else if (volRatio >= 1.4 && price >= numOr(last.open, price)) {
+      } else if (volRatio >= 1.35 && last.close >= last.open) {
         pvsraStatus = 'Rising Buy Volume';
         flowScore += 25;
-      } else if (volRatio >= 1.4 && price < numOr(last.open, price)) {
+      } else if (volRatio >= 1.35 && last.close < last.open) {
         pvsraStatus = 'Rising Sell Volume';
         flowScore -= 25;
       }
 
+      // 2. Swing Failure Pattern (SFP Trap)
       let sfpSignal = 'None';
       if (n >= 6) {
-        const prevLow = Math.min(...list.slice(n - 6, n - 2).map((c) => numOr(c.low, price)));
-        const prevHigh = Math.max(...list.slice(n - 6, n - 2).map((c) => numOr(c.high, price)));
-        if (lowV < prevLow && price > prevLow && closePos >= 0.5) {
+        const prevLow = Math.min(...list.slice(n - 6, n - 2).map((c) => c.low));
+        const prevHigh = Math.max(...list.slice(n - 6, n - 2).map((c) => c.high));
+        if (last.low < prevLow && last.close > prevLow && closePos >= 0.5) {
           sfpSignal = 'Bullish SFP Reclaim (Trapped Shorts)';
           flowScore += 40;
-        } else if (highV > prevHigh && price < prevHigh && closePos <= 0.5) {
+        } else if (last.high > prevHigh && last.close < prevHigh && closePos <= 0.5) {
           sfpSignal = 'Bearish SFP Rejection (Trapped Longs)';
           flowScore -= 40;
         }
       }
       flowScore = Math.max(-100, Math.min(100, flowScore));
 
-      const closes20 = list.slice(Math.max(0, n - 20)).map((c) => numOr(c.close, price));
+      // 3. Statistical Z-Score & Volume Delta (VD) Divergence
+      const lookback20 = list.slice(Math.max(0, n - 20));
+      const closes20 = lookback20.map((c) => c.close);
       const mean20 = closes20.reduce((a, b) => a + b, 0) / closes20.length;
       const sd20 = Math.sqrt(closes20.reduce((a, b) => a + Math.pow(b - mean20, 2), 0) / closes20.length) || 1;
       const zScore = +((price - mean20) / sd20).toFixed(2);
 
       const vdLast = ((closePos - 0.5) * 2) * Math.min(volRatio, 3);
       const prevC = n > 1 ? list[n - 2] : last;
-      const prevRng = Math.max(numOr(prevC.high, price) - numOr(prevC.low, price), price * 0.0001);
-      const vdPrev = (((numOr(prevC.close, price) - numOr(prevC.low, price)) / prevRng) - 0.5) * 2;
+      const prevRng = Math.max(prevC.high - prevC.low, price * 0.0001);
+      const vdPrev = (((prevC.close - prevC.low) / prevRng) - 0.5) * 2;
       let vdDiv = 'NONE';
-      if (price <= Math.min(...closes20.slice(-5)) * 1.005 && vdLast > vdPrev && vdLast > 0.15) vdDiv = 'BULLISH';
-      else if (price >= Math.max(...closes20.slice(-5)) * 0.995 && vdLast < vdPrev && vdLast < -0.15) vdDiv = 'BEARISH';
+      const recent5Min = Math.min(...closes20.slice(-5));
+      const recent5Max = Math.max(...closes20.slice(-5));
+      if (price <= recent5Min * 1.005 && vdLast > vdPrev && vdLast > 0.15) vdDiv = 'BULLISH';
+      else if (price >= recent5Max * 0.995 && vdLast < vdPrev && vdLast < -0.15) vdDiv = 'BEARISH';
 
       const structureConfirmed = (sfpSignal !== 'None') || (Math.abs(flowScore) >= 55);
       const confirmedQuant = Boolean(structureConfirmed && (vdDiv !== 'NONE' || Math.abs(zScore) >= 1.58));
@@ -612,6 +689,7 @@
       if (vdDiv === 'BEARISH' || zScore >= 1.58) quantScore -= 55;
       quantScore = Math.max(-100, Math.min(100, quantScore));
 
+      // 4. Valuation (MVRV) & Trend Structure (50/200 MA)
       let valScore = 0;
       if (asset.mvrv < 1.20) valScore = 85;
       else if (asset.mvrv <= 1.80) valScore = 40;
@@ -619,7 +697,7 @@
       else valScore = -80;
 
       const sma50Arr = calcSMA(list, Math.min(50, Math.max(5, Math.floor(n / 2))));
-      const sma200Arr = calcSMA(list, Math.min(200, Math.max(10, Math.floor(n * 0.8))));
+      const sma200Arr = calcSMA(list, Math.min(200, Math.max(10, Math.floor(n * 0.85))));
       const s50 = sma50Arr.length ? sma50Arr[sma50Arr.length - 1].value : price;
       const s200 = sma200Arr.length ? sma200Arr[sma200Arr.length - 1].value : price;
 
@@ -662,8 +740,12 @@
       return '$' + n.toFixed(4);
     }
 
+    // ==================== LIGHTWEIGHT CHARTS INSTANCE ====================
     let chart = null, candleSeries = null, volSeries = null;
-    let ma50S = null, ma100S = null, ma200S = null, bbUpS = null, bbMidS = null, bbLoS = null, sthBaseS = null, sthUpS = null, sthLoS = null, plCurveS = null;
+    let ma50S = null, ma100S = null, ma200S = null;
+    let bbUpS = null, bbMidS = null, bbLoS = null;
+    let zoneBuyHiS = null, zoneBuyLoS = null, zoneTrimS = null, zoneStopS = null;
+    let sthBaseS = null, sthUpS = null, sthLoS = null, plCurveS = null;
     let customLineSeriesList = [];
 
     function initChart() {
@@ -672,11 +754,11 @@
       container.innerHTML = '';
 
       chart = LightweightCharts.createChart(container, {
-        width: container.clientWidth,
-        height: container.clientHeight,
+        width: Math.max(300, container.clientWidth),
+        height: Math.max(300, container.clientHeight),
         layout: { background: { color: '#0b0f19' }, textColor: '#cbd5e1' },
         grid: { vertLines: { color: 'rgba(148,163,184,0.06)' }, horzLines: { color: 'rgba(148,163,184,0.06)' } },
-        rightPriceScale: { borderColor: '#1e293b' },
+        rightPriceScale: { borderColor: '#1e293b', autoScale: true },
         timeScale: { borderColor: '#1e293b', timeVisible: true, secondsVisible: false },
         handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
         handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true }
@@ -697,9 +779,16 @@
       ma50S = chart.addLineSeries({ color: '#38bdf8', lineWidth: 1.4, title: '50 MA' });
       ma100S = chart.addLineSeries({ color: '#f59e0b', lineWidth: 1.4, title: '100 MA' });
       ma200S = chart.addLineSeries({ color: '#a855f7', lineWidth: 1.8, title: '200 MA' });
+
       bbUpS = chart.addLineSeries({ color: 'rgba(56,189,248,0.45)', lineWidth: 1, lineStyle: 2 });
       bbMidS = chart.addLineSeries({ color: 'rgba(148,163,184,0.35)', lineWidth: 1 });
       bbLoS = chart.addLineSeries({ color: 'rgba(56,189,248,0.45)', lineWidth: 1, lineStyle: 2 });
+
+      zoneBuyHiS = chart.addLineSeries({ color: 'rgba(16,185,129,0.75)', lineWidth: 1.2, lineStyle: 2, title: 'Buy Hi' });
+      zoneBuyLoS = chart.addLineSeries({ color: 'rgba(16,185,129,0.55)', lineWidth: 1.2, lineStyle: 2, title: 'Buy Lo' });
+      zoneTrimS = chart.addLineSeries({ color: 'rgba(244,63,94,0.75)', lineWidth: 1.3, lineStyle: 2, title: 'Trim' });
+      zoneStopS = chart.addLineSeries({ color: 'rgba(251,146,60,0.65)', lineWidth: 1.1, lineStyle: 3, title: 'Stop' });
+
       sthBaseS = chart.addLineSeries({ color: '#22c55e', lineWidth: 1.4, lineStyle: 1, title: 'STH Basis' });
       sthUpS = chart.addLineSeries({ color: 'rgba(34,197,94,0.35)', lineWidth: 1, lineStyle: 2 });
       sthLoS = chart.addLineSeries({ color: 'rgba(34,197,94,0.35)', lineWidth: 1, lineStyle: 2 });
@@ -736,7 +825,7 @@
       });
 
       window.addEventListener('resize', () => {
-        if (chart && container) chart.resize(container.clientWidth, container.clientHeight);
+        if (chart && container) chart.resize(Math.max(300, container.clientWidth), Math.max(300, container.clientHeight));
       });
     }
 
@@ -788,6 +877,14 @@
       else hint.textContent = 'Drag chart to pan • Scroll to zoom • Select Horiz/Trendline to plot custom levels';
     }
 
+    function flatBand(candles, val) {
+      if (!candles.length || !Number.isFinite(val)) return [];
+      return [
+        { time: candles[0].time, value: +val.toFixed(6) },
+        { time: candles[candles.length - 1].time, value: +val.toFixed(6) }
+      ];
+    }
+
     async function renderSelectedChart() {
       const ticker = state.selectedAsset;
       const tf = state.selectedTf;
@@ -799,10 +896,13 @@
         asset.spot = candles[candles.length - 1].close;
       }
 
+      const diag = analyzeCandles(ticker, candles, asset);
+
       const showPvsra = document.getElementById('optPvsra')?.checked;
       const showSfp = document.getElementById('optSfp')?.checked;
       const showMa = document.getElementById('optMa')?.checked;
       const showBb = document.getElementById('optBb')?.checked;
+      const showZones = document.getElementById('optZones')?.checked;
       const showSth = document.getElementById('optSth')?.checked;
       const showPl = document.getElementById('optPowerLaw')?.checked && ticker === 'BTC';
 
@@ -852,6 +952,11 @@
         const bb = showBb ? calcBollinger(candles, 20, 2) : { upper: [], mid: [], lower: [] };
         bbUpS.setData(bb.upper); bbMidS.setData(bb.mid); bbLoS.setData(bb.lower);
 
+        zoneBuyHiS.setData(showZones ? flatBand(candles, diag.buyZoneHigh) : []);
+        zoneBuyLoS.setData(showZones ? flatBand(candles, diag.buyZoneLow) : []);
+        zoneTrimS.setData(showZones ? flatBand(candles, diag.trimZone) : []);
+        zoneStopS.setData(showZones ? flatBand(candles, diag.stopZone) : []);
+
         if (showSth && candles.length) {
           const baseArr = calcSMA(candles, Math.min(60, Math.max(10, Math.floor(n / 2))));
           sthBaseS.setData(baseArr);
@@ -874,10 +979,12 @@
         }
 
         renderCustomDrawings();
-        chart.timeScale().fitContent();
+        if (needsFitContent) {
+          chart.timeScale().fitContent();
+          needsFitContent = false;
+        }
       }
 
-      const diag = analyzeCandles(ticker, candles, asset);
       const hud = document.getElementById('chartHudStrip');
       if (hud) {
         hud.innerHTML = `
@@ -898,10 +1005,10 @@
       tbody.innerHTML = '';
 
       const filter = document.getElementById('filterAction')?.value || 'ALL';
-      const tickers = Object.keys(state.assets);
+      const tickers = Object.keys(state.assets).filter(isValidTickerKey);
 
       for (const rawTicker of tickers) {
-        const ticker = String(rawTicker).toUpperCase();
+        const ticker = rawTicker.trim().toUpperCase();
         const asset = normalizeAsset(ticker, state.assets[ticker]);
         state.assets[ticker] = asset;
 
@@ -937,6 +1044,7 @@
         `;
 
         tr.addEventListener('click', async () => {
+          needsFitContent = true;
           state.selectedAsset = ticker;
           document.getElementById('chartAssetSelect').value = ticker;
           state.expandedRow = state.expandedRow === ticker ? null : ticker;
@@ -978,7 +1086,8 @@
     function runSelfImprovingLoop() {
       let totalWins = 0, totalClosed = 0;
       state.signalsLog.forEach((sig) => {
-        const asset = state.assets[sig.ticker];
+        if (!sig || !isValidTickerKey(sig.ticker)) return;
+        const asset = state.assets[sig.ticker.toUpperCase()];
         if (!asset) return;
         if (sig.status === 'OPEN') {
           const hitTarget = sig.action.includes('BUY') ? asset.spot >= sig.target : asset.spot <= sig.target;
@@ -1028,7 +1137,7 @@
       const pBody = document.getElementById('portfolioTableBody');
       if (pBody) {
         pBody.innerHTML = '';
-        Object.keys(state.assets).forEach((t) => {
+        Object.keys(state.assets).filter(isValidTickerKey).forEach((t) => {
           const a = normalizeAsset(t, state.assets[t]);
           const valUsd = 100000 * (a.weight || 0);
           const tr = document.createElement('tr');
@@ -1047,6 +1156,7 @@
       if (logEl) {
         logEl.innerHTML = '';
         [...state.signalsLog].reverse().forEach((s) => {
+          if (!s || !isValidTickerKey(s.ticker)) return;
           const div = document.createElement('div');
           div.className = 'bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 text-xs flex items-center justify-between gap-2';
           div.innerHTML = `
@@ -1094,7 +1204,7 @@
       const sel = document.getElementById('chartAssetSelect');
       if (!sel) return;
       sel.innerHTML = '';
-      Object.keys(state.assets).forEach((t) => {
+      Object.keys(state.assets).filter(isValidTickerKey).forEach((t) => {
         const a = normalizeAsset(t, state.assets[t]);
         const opt = document.createElement('option');
         opt.value = t;
@@ -1113,7 +1223,7 @@
           if (target === 'command') {
             setTimeout(() => {
               const container = document.getElementById('mainChartContainer');
-              if (chart && container) chart.resize(container.clientWidth, container.clientHeight);
+              if (chart && container) chart.resize(Math.max(300, container.clientWidth), Math.max(300, container.clientHeight));
             }, 30);
           } else if (target === 'portfolio') {
             renderPortfolioAndLoop();
@@ -1123,7 +1233,21 @@
         });
       });
 
+      document.getElementById('btnResetState')?.addEventListener('click', async () => {
+        localStorage.removeItem(STORAGE_KEY);
+        Object.keys(candleCache).forEach((k) => delete candleCache[k]);
+        state = structuredClone(DEFAULT_STATE);
+        needsFitContent = true;
+        saveState();
+        populateAssetDropdown();
+        await renderSelectedChart();
+        await renderMasterMatrix();
+        renderPortfolioAndLoop();
+        renderIntelTab();
+      });
+
       document.getElementById('chartAssetSelect')?.addEventListener('change', async (e) => {
+        needsFitContent = true;
         state.selectedAsset = e.target.value;
         state.expandedRow = state.selectedAsset;
         saveState();
@@ -1133,6 +1257,7 @@
 
       document.querySelectorAll('.tf-btn').forEach((btn) => {
         btn.addEventListener('click', async () => {
+          needsFitContent = true;
           state.selectedTf = btn.dataset.tf;
           document.querySelectorAll('.tf-btn').forEach((b) => b.classList.toggle('active', b === btn));
           saveState();
@@ -1153,7 +1278,7 @@
         renderCustomDrawings();
       });
 
-      ['optMa', 'optBb', 'optPvsra', 'optSfp', 'optSth', 'optPowerLaw'].forEach((id) => {
+      ['optMa', 'optBb', 'optZones', 'optPvsra', 'optSfp', 'optSth', 'optPowerLaw'].forEach((id) => {
         document.getElementById(id)?.addEventListener('change', renderSelectedChart);
       });
 
@@ -1165,6 +1290,7 @@
       document.getElementById('btnRefreshAll')?.addEventListener('click', async () => {
         const badge = document.getElementById('feedBadge');
         if (badge) badge.textContent = 'Feed: Updating...';
+        Object.keys(candleCache).forEach((k) => delete candleCache[k]);
         await syncFromBackendState();
         populateAssetDropdown();
         await renderSelectedChart();
@@ -1218,6 +1344,7 @@
                 ...imported,
                 assets: normalizeAssetsMap(imported.assets)
               };
+              needsFitContent = true;
               saveState();
               populateAssetDropdown();
               renderSelectedChart();
@@ -1233,10 +1360,10 @@
       document.getElementById('addAssetForm')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const ticker = document.getElementById('newTicker').value.trim().toUpperCase();
+        if (!isValidTickerKey(ticker)) return;
         const spot = parseFloat(document.getElementById('newPrice').value) || 10;
         const mvrv = parseFloat(document.getElementById('newMvrv').value) || 1.4;
         const cls = document.getElementById('newClass').value;
-        if (!ticker) return;
 
         state.assets[ticker] = normalizeAsset(ticker, {
           name: ASSET_NAMES[ticker] || ticker,
@@ -1255,6 +1382,7 @@
         });
         state.selectedAsset = ticker;
         state.expandedRow = ticker;
+        needsFitContent = true;
         saveState();
         populateAssetDropdown();
         await renderSelectedChart();
@@ -1290,4 +1418,3 @@
   </script>
 </body>
 </html>
-
