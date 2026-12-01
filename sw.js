@@ -1,74 +1,36 @@
-/**
- * Institutional Crypto Intelligence - State Worker (SW)
- * Manages offline dashboard caching, fresh HTML/JSON state fetching,
- * and background sync readiness.
- */
-const CACHE_NAME = 'crypto-intel-v4.6';
-const ASSETS = ['BTC', 'ETH', 'SOL', 'XRP', 'ONDO', 'SUI', 'SEI', 'HBAR', 'HYPE'];
-const STATIC_SHELL = ['./', './index.html'];
+// sw.js - Crypto Intelligence Dashboard service worker
+// 1) Lets iPad/iPhone home-screen apps show alert notifications (index.html falls back to
+//    registration.showNotification when `new Notification()` is not supported, as on iOS).
+// 2) Caches the app shell so the dashboard opens offline; market data is always fetched live.
+const V = 'cid-v5';
+const SHELL = ['./', 'index.html', 'markets.js?v=5.0', 'engine.js?v=5.0', 'ui.js?v=5.0', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
-self.addEventListener('install', (event) => {
-    console.log('[ServiceWorker] Installing State Worker for:', ASSETS.join(', '));
-    event.waitUntil(
-        caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_SHELL)).catch(() => {})
-    );
-    self.skipWaiting();
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(V).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => null)))));
+  self.skipWaiting();
 });
 
-self.addEventListener('activate', (event) => {
-    console.log('[ServiceWorker] Activated and managing dashboard cache:', CACHE_NAME);
-    event.waitUntil(
-        caches.keys().then((keys) =>
-            Promise.all(
-                keys
-                    .filter((key) => key !== CACHE_NAME)
-                    .map((oldKey) => caches.delete(oldKey))
-            )
-        )
-    );
-    self.clients.claim();
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys()
+    .then(keys => Promise.all(keys.filter(k => k !== V).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
 });
 
-self.addEventListener('fetch', (event) => {
-    if (event.request.method !== 'GET') {
-        return;
-    }
+self.addEventListener('fetch', e => {
+  const req = e.request, url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;      // Binance & other APIs: untouched
+  if (url.pathname.includes('/data/') || url.pathname.endsWith('config.json')) return; // server state: always live
+  // Network first (so a new deploy shows immediately), cache as offline fallback.
+  e.respondWith(fetch(req).then(res => {
+    if (res.ok) { const copy = res.clone(); caches.open(V).then(c => c.put(req, copy)); }
+    return res;
+  }).catch(() => caches.match(req).then(r => r || caches.match('index.html'))));
+});
 
-    const url = new URL(event.request.url);
-    const isDynamicStateOrHtml =
-        url.pathname.endsWith('.json') ||
-        url.pathname.endsWith('.html') ||
-        url.pathname.endsWith('/');
-
-    if (isDynamicStateOrHtml) {
-        // Network-first for HTML and ./state/*.json so deployments and feed updates are not stuck on stale cache
-        event.respondWith(
-            fetch(event.request)
-                .then((networkResponse) => {
-                    if (networkResponse && networkResponse.ok) {
-                        const copy = networkResponse.clone();
-                        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-                    }
-                    return networkResponse;
-                })
-                .catch(() => caches.match(event.request))
-        );
-        return;
-    }
-
-    // Cache-first with network fallback for other static assets
-    event.respondWith(
-        caches.match(event.request).then((cachedResponse) => {
-            return (
-                cachedResponse ||
-                fetch(event.request).then((networkResponse) => {
-                    if (networkResponse && networkResponse.ok) {
-                        const copy = networkResponse.clone();
-                        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-                    }
-                    return networkResponse;
-                })
-            );
-        })
-    );
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) if ('focus' in c) return c.focus();
+    return self.clients.openWindow('./');
+  }));
 });

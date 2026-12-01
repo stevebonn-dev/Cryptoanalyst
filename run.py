@@ -1,184 +1,575 @@
+#!/usr/bin/env python3
 """
-Smart Money Flow Monitor - Backend Sync & Self-Improving Loop Engine (run.py)
-Writes ./state/last_run.json for automated sync with index_v5.html.
+Crypto Intelligence Dashboard - server loop (run.py, v5)
+
+Runs the *same* JavaScript (markets.js + engine.js + ui.js, loaded by index.html) in headless Chromium, so the server and the
+browser can never drift apart (one source of truth for scores, G indicator, walk-forward
+backtests, self-learning weights, advisor, paper portfolio and alerts).
+
+One run:
+  1. serves the repo on http://127.0.0.1:<port> and opens index.html?server=1 headless; the local server also
+     relays requests to the fallback exchanges (/proxy, allow-listed hosts only), so the browser's CORS rules
+     never block them
+  2. the page loads config.json, data/state.json, your encrypted settings (data/sync.json, opened with the
+     CID_SYNC_KEY secret) and device histories from data/inbox/, runs one full cycle, exposes window.__CID
+  3. validates the result (finite scores, ranges, size) - a bad run never overwrites good state
+  4. writes data/state.json, data/latest.json, data/hist/* (hourly snapshots),
+     data/health.json (daily model-health log: walk-forward scores, calibration, learned weights,
+     portfolio vs buy-and-hold)
+  5. phone alerts via ntfy and/or Telegram: live signals, model-health warnings, a daily briefing
+  6. writes a summary table to the GitHub Actions run page
+
+Usage
+  python run.py                 normal run
+  python run.py --dry-run       analyse and write files, but send no notifications
+  python run.py --test-alert    send one test notification and exit
+  python run.py --notify-failure <url>   send "server loop failed" (used by the workflow)
+
+Environment (all optional; set as GitHub repository secrets / variables)
+  NTFY_TOPIC, NTFY_SERVER (default https://ntfy.sh), NTFY_TOKEN (for protected topics)
+  TELEGRAM_TOKEN, TELEGRAM_CHAT_ID
+  DIGEST_HOUR      local hour for the daily briefing (default 8, "off" disables)
+  DIGEST_TZ        default Europe/Berlin
+  DASHBOARD_URL    link opened when you tap a notification (default: GitHub Pages URL of the repo)
+  CID_TIMEOUT (420 s), CID_KEEP_DAYS (60), CID_PORT (8765), BROWSER_CHANNEL (e.g. chrome)
+  CID_SYNC_KEY     your device-sync passphrase, so the server uses your synced coins, positions and alert choices
+  CID_SOURCE       where this runs: github | vps | local (set automatically on GitHub; 'vps' on your own server)
+  CID_TAKEOVER     set by loop.yml when your own server stopped reporting and GitHub took over
 """
-import datetime
+from __future__ import annotations
+
+import datetime as dt
+import functools
+import hashlib
 import json
 import math
 import os
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
-DEFAULT_ASSETS = {
-    "BTC":  {"name": "Bitcoin",     "class": "macro",     "alpha": 0.08, "weight": 0.40, "spot": 76420.0, "mvrv": 1.18, "winST": 72, "winMT": 84, "winLT": 93, "weights": {"val": 0.32, "str": 0.28, "flow": 0.22, "qnt": 0.18}, "accuracy": 94.8},
-    "ETH":  {"name": "Ethereum",    "class": "macro",     "alpha": 0.08, "weight": 0.20, "spot": 2697.0,  "mvrv": 1.62, "winST": 68, "winMT": 79, "winLT": 88, "weights": {"val": 0.32, "str": 0.28, "flow": 0.22, "qnt": 0.18}, "accuracy": 91.2},
-    "SOL":  {"name": "Solana",      "class": "high-beta", "alpha": 0.12, "weight": 0.15, "spot": 116.8,   "mvrv": 2.05, "winST": 61, "winMT": 74, "winLT": 83, "weights": {"val": 0.22, "str": 0.23, "flow": 0.30, "qnt": 0.25}, "accuracy": 89.5},
-    "XRP":  {"name": "XRP",         "class": "high-beta", "alpha": 0.10, "weight": 0.10, "spot": 1.585,   "mvrv": 1.82, "winST": 65, "winMT": 77, "winLT": 86, "weights": {"val": 0.22, "str": 0.23, "flow": 0.30, "qnt": 0.25}, "accuracy": 93.4},
-    "ONDO": {"name": "Ondo",        "class": "high-beta", "alpha": 0.12, "weight": 0.10, "spot": 0.560,   "mvrv": 1.38, "winST": 63, "winMT": 75, "winLT": 85, "weights": {"val": 0.22, "str": 0.23, "flow": 0.30, "qnt": 0.25}, "accuracy": 88.6},
-    "HYPE": {"name": "Hyperliquid", "class": "high-beta", "alpha": 0.12, "weight": 0.05, "spot": 28.40,   "mvrv": 1.74, "winST": 64, "winMT": 76, "winLT": 84, "weights": {"val": 0.22, "str": 0.23, "flow": 0.30, "qnt": 0.25}, "accuracy": 89.0},
-}
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # pragma: no cover
+    ZoneInfo = None
+
+ROOT = Path(__file__).resolve().parent
+DATA = ROOT / "data"
+HIST = DATA / "hist"
+PORT = int(os.environ.get("CID_PORT", "8765"))
+TIMEOUT_S = int(os.environ.get("CID_TIMEOUT", "420"))
+KEEP_DAYS = int(os.environ.get("CID_KEEP_DAYS", "60"))
+STATE_WARN_BYTES = 4_000_000
+MAX_PUSH_PER_RUN = 12
+SOURCE = os.environ.get("CID_SOURCE") or ("github" if os.environ.get("GITHUB_ACTIONS") == "true" else "local")
+SOURCE_NAME = {"github": "GitHub (US)", "vps": "your own server", "local": "a local computer"}
+
+PRIORITY = {"pos": "high", "g": "high", "health": "high", "adv": "default", "zone": "default",
+            "sfp": "default", "pat": "low", "digest": "default", "fail": "high", "test": "default"}
+TAGS = {"pos": "moneybag", "g": "chart_with_upwards_trend", "health": "warning", "adv": "bulb",
+        "zone": "dart", "sfp": "mag", "pat": "triangular_ruler", "digest": "newspaper",
+        "fail": "rotating_light", "test": "white_check_mark"}
 
 
-def fetch_spot_and_klines(ticker: str, interval: str = "1d", limit: int = 220):
-    symbol = f"{ticker.upper()}USDT"
-    url = f"https://api.binance.com/api/v3/klines?symbol={symbol}&interval={interval}&limit={limit}"
+# ----------------------------------------------------------------------------- helpers
+def log(msg: str) -> None:
+    print(f"[{dt.datetime.now(dt.timezone.utc):%H:%M:%S}Z] {msg}", flush=True)
+
+
+def read_json(path: Path, default):
     try:
-        with urllib.request.urlopen(url, timeout=8) as resp:
-            rows = json.loads(resp.read().decode("utf-8"))
-        candles = [
-            {
-                "time": int(r[0] // 1000),
-                "open": float(r[1]),
-                "high": float(r[2]),
-                "low": float(r[3]),
-                "close": float(r[4]),
-                "volume": float(r[5]),
-            }
-            for r in rows
-        ]
-        if candles:
-            return candles[-1]["close"], candles, True
-    except Exception:
-        pass
-    return None, [], False
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return default
+    except Exception as exc:
+        log(f"WARNING: could not parse {path.name} ({exc}); backing it up and starting fresh")
+        path.replace(path.with_suffix(path.suffix + ".bad"))
+        return default
 
 
-def compute_metrics(asset: dict, candles: list):
-    price = candles[-1]["close"] if candles else asset["spot"]
-    closes = [c["close"] for c in candles] if candles else [price]
-    vols = [c["volume"] for c in candles] if candles else [1.0]
-
-    n = len(closes)
-    z20 = closes[-min(20, n):]
-    mean20 = sum(z20) / len(z20)
-    sd20 = math.sqrt(sum((x - mean20) ** 2 for x in z20) / len(z20)) or 1.0
-    z_score = round((price - mean20) / sd20, 2)
-
-    avg_vol = (sum(vols[-21:-1]) / max(1, len(vols[-21:-1]))) if n > 1 else vols[-1]
-    vol_ratio = (vols[-1] / avg_vol) if avg_vol > 0 else 1.0
-
-    last_c = candles[-1] if candles else {"high": price * 1.01, "low": price * 0.99, "close": price, "open": price}
-    rng = max(last_c["high"] - last_c["low"], price * 0.0001)
-    close_pos = (last_c["close"] - last_c["low"]) / rng
-
-    flow_score = 0
-    if vol_ratio >= 2.0 and close_pos >= 0.55:
-        flow_score = 60
-    elif vol_ratio >= 2.0 and close_pos <= 0.45:
-        flow_score = -60
-    elif vol_ratio >= 1.4:
-        flow_score = 25 if last_c["close"] >= last_c["open"] else -25
-
-    mvrv = asset["mvrv"]
-    if mvrv < 1.20:
-        val_score = 85
-    elif mvrv <= 1.80:
-        val_score = 40
-    elif mvrv <= 2.40:
-        val_score = -15
-    else:
-        val_score = -80
-
-    s50 = sum(closes[-min(50, n):]) / min(50, n)
-    s200 = sum(closes[-min(200, n):]) / min(200, n)
-    if price > s50 and price > s200:
-        str_score = 65
-    elif price > s200:
-        str_score = 30
-    elif price < s50 and price < s200:
-        str_score = -60
-    else:
-        str_score = -25
-
-    confirmed_quant = abs(flow_score) >= 55 and abs(z_score) >= 1.58
-    quant_score = -55 if z_score >= 1.58 else (55 if z_score <= -1.58 else 0)
-
-    w = asset["weights"]
-    eff_qnt = w["qnt"] * (1.5 if confirmed_quant else 1.0)
-    denom = w["val"] + w["str"] + w["flow"] + eff_qnt
-    score = round(max(-100, min(100, (val_score * w["val"] + str_score * w["str"] + flow_score * w["flow"] + quant_score * eff_qnt) / denom)))
-
-    if score >= 42:
-        direction, action = "HIGHER", "BUY / ACCUMULATE"
-    elif score >= 14:
-        direction, action = "HIGHER", "BUY DIPS / HOLD"
-    elif score <= -42:
-        direction, action = "LOWER", "SELL / DEFENSIVE"
-    elif score <= -14:
-        direction, action = "LOWER", "TRIM / TIGHTEN STOPS"
-    else:
-        direction, action = "RANGE", "HOLD / RANGE"
-
-    return {
-        "spot": round(price, 6),
-        "score": score,
-        "direction": direction,
-        "action": action,
-        "z_score": z_score,
-        "confirmed_quant": confirmed_quant,
-    }
+def write_json(path: Path, obj, pretty: bool = False) -> int:
+    """Atomic write so a crashed run never leaves half a file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(obj, ensure_ascii=False, indent=1 if pretty else None,
+                      separators=None if pretty else (",", ":"))
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+    return len(text.encode("utf-8"))
 
 
-def step_loop(state: dict):
-    assets = state.get("assets", DEFAULT_ASSETS)
-    signals = state.get("signalsLog", [])
-    live_count = 0
-
-    for ticker, asset in assets.items():
-        spot, candles, is_live = fetch_spot_and_klines(ticker)
-        if is_live and spot:
-            live_count += 1
-            asset["spot"] = spot
-
-        for sig in signals:
-            if sig.get("ticker") == ticker and sig.get("status") == "OPEN":
-                cur = asset["spot"]
-                entry = sig.get("entry", cur)
-                target = sig.get("target", cur)
-                stop = sig.get("stop", cur)
-                is_short_side = "SELL" in sig.get("action", "") or "TRIM" in sig.get("action", "")
-                hit_t = (cur <= target) if is_short_side else (cur >= target)
-                hit_s = (cur >= stop) if is_short_side else (cur <= stop)
-                if hit_t or hit_s:
-                    won = hit_t
-                    sig["status"] = "WIN" if won else "LOSS"
-                    sig["pnlPct"] = round(abs((target - entry) / max(entry, 1e-9)) * 100 * (1 if won else -1), 2)
-                    alpha = asset.get("alpha", 0.12 if asset.get("class") == "high-beta" else 0.08)
-                    asset["accuracy"] = round(min(99.5, max(60.0, asset.get("accuracy", 88.0) + (alpha * 1.2 if won else -alpha * 1.5))), 2)
-                    pillar = sig.get("pillar", "flow")
-                    w = asset["weights"]
-                    w[pillar] = max(0.10, w.get(pillar, 0.25) + (alpha * 0.15 if won else -alpha * 0.20))
-                    total_w = sum(w.values()) or 1.0
-                    for k in w:
-                        w[k] = round(w[k] / total_w, 3)
-
-        metrics = compute_metrics(asset, candles)
-        asset["lastSignal"] = metrics
-
-    state["assets"] = assets
-    state["signalsLog"] = signals
-    state["syncedAt"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    state["liveBinanceFeeds"] = live_count
-    return state
+def fin(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
-def main():
-    os.makedirs("state", exist_ok=True)
-    out_path = os.path.join("state", "last_run.json")
-    state = {"assets": DEFAULT_ASSETS, "signalsLog": []}
-    if os.path.exists(out_path):
+def dashboard_url() -> str:
+    if os.environ.get("DASHBOARD_URL"):
+        return os.environ["DASHBOARD_URL"]
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    if "/" in repo:
+        owner, name = repo.split("/", 1)
+        return f"https://{owner.lower()}.github.io/{name}/"
+    return ""
+
+
+def local_now() -> dt.datetime:
+    tz = os.environ.get("DIGEST_TZ", "Europe/Berlin")
+    if ZoneInfo:
         try:
-            with open(out_path, "r", encoding="utf-8") as f:
-                existing = json.load(f)
-                if isinstance(existing, dict):
-                    state.update(existing)
+            return dt.datetime.now(ZoneInfo(tz))
         except Exception:
             pass
+    return dt.datetime.now(dt.timezone.utc)
 
-    updated = step_loop(state)
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(updated, f, indent=2)
-    print(f"[SYNC COMPLETE] Wrote {out_path} at {updated['syncedAt']} (live feeds: {updated['liveBinanceFeeds']})")
+
+PROXY_HOSTS = {"api.exchange.coinbase.com", "api.kraken.com", "futures.kraken.com", "www.okx.com", "api.bybit.com",
+               "api.hyperliquid.xyz", "data-api.binance.vision", "api.binance.com", "fapi.binance.com"}
+PROXY_STATS: dict[str, list[int]] = {}
+
+
+def proxy_target(path: str) -> str | None:
+    """Return the upstream URL for /proxy?u=<url> if its host is allow-listed, else None."""
+    if not path.startswith("/proxy?"):
+        return None
+    u = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query).get("u", [""])[0]
+    p = urllib.parse.urlsplit(u)
+    return u if p.scheme == "https" and p.hostname in PROXY_HOSTS else None
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def _proxy(self, method: str) -> bool:
+        if not self.path.startswith("/proxy?"):
+            return False
+        url = proxy_target(self.path)
+        if not url:
+            self.send_error(403, "host not allowed")
+            return True
+        body = None
+        if method == "POST":
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        req = urllib.request.Request(url, data=body, method=method, headers={
+            "User-Agent": "cid-server-loop/5 (+github.com)", "Accept": "application/json",
+            **({"Content-Type": self.headers.get("Content-Type", "application/json")} if body is not None else {})})
+        host = urllib.parse.urlsplit(url).hostname or "?"
+        st = PROXY_STATS.setdefault(host, [0, 0])
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                status, data = r.status, r.read()
+        except urllib.error.HTTPError as e:
+            status, data = e.code, e.read() or b"{}"
+        except Exception:
+            status, data = 502, b'{"error":"upstream unreachable"}'
+        st[0 if 200 <= status < 300 else 1] += 1
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+        return True
+
+    def do_GET(self):
+        if not self._proxy("GET"):
+            super().do_GET()
+
+    def do_POST(self):
+        if not self._proxy("POST"):
+            self.send_error(405)
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+
+def start_server() -> ThreadingHTTPServer:
+    handler = functools.partial(QuietHandler, directory=str(ROOT))
+    httpd = ThreadingHTTPServer(("127.0.0.1", PORT), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd
+
+
+# ----------------------------------------------------------------------------- notifications
+def _post(url: str, data: bytes, headers: dict) -> bool:
+    try:
+        req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return 200 <= r.status < 300
+    except Exception as exc:
+        log(f"notification failed: {exc}")
+        return False
+
+
+def push(msg: str, cat: str = "zone", title: str = "Crypto Intelligence") -> bool:
+    """Send one message to every configured channel. Returns True if any channel accepted it."""
+    topic = os.environ.get("NTFY_TOPIC", "").strip()
+    tg_tok = os.environ.get("TELEGRAM_TOKEN", "").strip()
+    tg_chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    ok = False
+    if topic:
+        server = os.environ.get("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
+        hdr = {"Title": title.encode("ascii", "ignore").decode(), "Priority": PRIORITY.get(cat, "default"),
+               "Tags": TAGS.get(cat, "bell")}
+        if dashboard_url():
+            hdr["Click"] = dashboard_url()
+        if os.environ.get("NTFY_TOKEN"):
+            hdr["Authorization"] = "Bearer " + os.environ["NTFY_TOKEN"]
+        ok = _post(f"{server}/{urllib.parse.quote(topic)}", msg.encode("utf-8"), hdr) or ok
+    if tg_tok and tg_chat:
+        body = urllib.parse.urlencode({"chat_id": tg_chat, "text": f"{title}\n{msg}",
+                                       "disable_web_page_preview": "true"}).encode()
+        ok = _post(f"https://api.telegram.org/bot{tg_tok}/sendMessage", body,
+                   {"Content-Type": "application/x-www-form-urlencoded"}) or ok
+    return ok
+
+
+def channels_configured() -> bool:
+    return bool(os.environ.get("NTFY_TOPIC") or (os.environ.get("TELEGRAM_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID")))
+
+
+def send_notes(notes: list[dict], dry: bool) -> int:
+    """De-duplicated (24 h) delivery of the page's alerts plus server-side ones."""
+    if dry or not notes or not channels_configured():
+        return 0
+    sent_path = DATA / "notify.json"
+    sent = read_json(sent_path, {})
+    now = time.time()
+    sent = {k: v for k, v in sent.items() if k.startswith("digest:") or now - v < 86_400}
+    sent = {k: v for k, v in sent.items() if not k.startswith("digest:") or now - v < 7 * 86_400}
+    order = {"pos": 0, "g": 1, "health": 2, "adv": 3, "zone": 4, "sfp": 5, "pat": 6}
+    count = 0
+    for n in sorted(notes, key=lambda q: order.get(q.get("cat"), 9)):
+        if count >= MAX_PUSH_PER_RUN:
+            break
+        msg = str(n.get("m", "")).strip()
+        if not msg:
+            continue
+        key = hashlib.sha1(msg.encode()).hexdigest()[:16]
+        if key in sent:
+            continue
+        cat = n.get("cat", "zone")
+        if push(msg, cat, "Crypto Intelligence - " + {"g": "G signal", "pos": "Position", "adv": "Advice",
+                                                       "zone": "Zone", "pat": "Pattern", "sfp": "SFP",
+                                                       "health": "Model health"}.get(cat, "Alert")):
+            sent[key] = now
+            count += 1
+    write_json(sent_path, sent, pretty=True)
+    return count
+
+
+# ----------------------------------------------------------------------------- device inbox
+INBOX_MAX_BYTES = 3_000_000
+
+
+def read_inbox() -> tuple[list[dict], list[Path]]:
+    """Device histories handed in through data/inbox/ (merged by the page, then removed)."""
+    items, files, total = [], [], 0
+    for f in sorted((DATA / "inbox").glob("*.json")):
+        try:
+            size = f.stat().st_size
+            if total + size > INBOX_MAX_BYTES:
+                break
+            obj = json.loads(f.read_text(encoding="utf-8"))
+            if isinstance(obj, dict) and isinstance(obj.get("st"), dict):
+                items.append({"st": obj["st"], "dev": obj.get("dev")})
+                total += size
+            files.append(f)
+        except Exception as exc:
+            log(f"inbox file {f.name} skipped: {exc}")
+            files.append(f)
+    return items, files
+
+
+# ----------------------------------------------------------------------------- headless run
+def run_page(inbox: list[dict] | None = None) -> tuple[dict, list[str]]:
+    from playwright.sync_api import sync_playwright
+
+    url = f"http://127.0.0.1:{PORT}/index.html?server=1"
+    logs: list[str] = []
+    with sync_playwright() as pw:
+        kwargs = {"headless": True}
+        if os.environ.get("BROWSER_CHANNEL"):
+            kwargs["channel"] = os.environ["BROWSER_CHANNEL"]
+        browser = pw.chromium.launch(**kwargs)
+        try:
+            context = browser.new_context(service_workers="block", locale="en-US", timezone_id="UTC")
+            env = {"src": SOURCE, "proxy": "/proxy?u=", "key": os.environ.get("CID_SYNC_KEY") or None}
+            context.add_init_script(script="window.__CID_ENV=" + json.dumps(env) + ";window.__CID_INBOX="
+                                    + json.dumps(inbox or []) + ";")
+            page = context.new_page()
+            page.on("console", lambda m: logs.append(f"[{m.type}] {m.text}") if m.type in ("error", "warning") else None)
+            page.on("pageerror", lambda e: logs.append(f"[pageerror] {e}"))
+            page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+            page.wait_for_function("() => window.__CID && window.__CID.done === true",
+                                   timeout=TIMEOUT_S * 1000, polling=1000)
+            raw = page.evaluate("() => JSON.stringify(window.__CID.data)")
+        finally:
+            browser.close()
+    return json.loads(raw), logs
+
+
+# ----------------------------------------------------------------------------- validation
+def validate(res: dict) -> list[str]:
+    """Return a list of problems; an empty list means the run may be saved."""
+    if not isinstance(res, dict):
+        return ["export is not an object"]
+    if res.get("error"):
+        return ["page export failed: " + str(res["error"])]
+    problems = []
+    assets = (res.get("latest") or {}).get("assets") or {}
+    if not assets:
+        problems.append("no asset could be analysed (Binance unreachable?)")
+    for s, a in assets.items():
+        sc = a.get("score") or {}
+        for h in ("ST", "MT", "LT"):
+            v = sc.get(h)
+            if not fin(v) or abs(v) > 1.0001:
+                problems.append(f"{s} {h} score invalid: {v}")
+        if not fin(a.get("p")) or a["p"] <= 0:
+            problems.append(f"{s} price invalid: {a.get('p')}")
+        if a.get("pUp") is not None and (not fin(a["pUp"]) or not 0 <= a["pUp"] <= 100):
+            problems.append(f"{s} up-probability invalid: {a.get('pUp')}")
+    if not isinstance(res.get("cid1"), dict):
+        problems.append("learning state missing")
+    return problems
+
+
+# ----------------------------------------------------------------------------- outputs
+def append_history(snap: dict) -> int:
+    if not snap or not snap.get("a"):
+        return 0
+    day = dt.datetime.fromtimestamp(snap["t"] / 1000, dt.timezone.utc).strftime("%Y-%m-%d")
+    path = HIST / f"{day}.json"
+    hour = snap["t"] // 3_600_000
+    rows = [r for r in read_json(path, []) if r.get("t", 0) // 3_600_000 != hour] + [snap]
+    write_json(path, rows)
+    days = sorted(p.stem for p in HIST.glob("????-??-??.json"))
+    for old in days[:-KEEP_DAYS]:
+        (HIST / f"{old}.json").unlink(missing_ok=True)
+    write_json(HIST / "index.json", {"days": days[-KEEP_DAYS:], "updated": dt.datetime.now(dt.timezone.utc).isoformat()}, pretty=True)
+    return len(rows)
+
+
+def _avg(vals):
+    vals = [v for v in vals if fin(v)]
+    return round(sum(vals) / len(vals)) if vals else None
+
+
+def update_health(h: dict) -> tuple[dict, list[dict]]:
+    """Daily model-health log + degradation warnings (continuous scoring of the model itself)."""
+    path = DATA / "health.json"
+    log_ = read_json(path, {"days": []})
+    wf = h.get("wf") or {}
+    fl = h.get("fl") or {}
+    today = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+    row = {
+        "d": today,
+        "wfST": _avg([v.get("ST") for v in wf.values()]),
+        "wfMT": _avg([v.get("MT") for v in wf.values()]),
+        "sigST": sum(1 for v in wf.values() if v.get("sST")),
+        "sigMT": sum(1 for v in wf.values() if v.get("sMT")),
+        "brier": h.get("brier"), "nCal": h.get("nCal"),
+        "flST": bool((fl.get("ST") or {}).get("adopt")), "flMT": bool((fl.get("MT") or {}).get("adopt")),
+        "pfA": h.get("pfA"), "pfH": h.get("pfH"),
+        "assets": {s: {"ST": v.get("ST"), "MT": v.get("MT")} for s, v in wf.items()},
+    }
+    days = [d for d in log_.get("days", []) if d.get("d") != today] + [row]
+    log_ = {"days": days[-400:], "updated": dt.datetime.now(dt.timezone.utc).isoformat()}
+    write_json(path, log_)
+
+    warn = []
+    old = [d for d in days[:-1] if d.get("d") and (dt.date.fromisoformat(today) - dt.date.fromisoformat(d["d"])).days >= 28]
+    ref = old[-1] if old else None
+    for k, name in (("wfMT", "medium-term"), ("wfST", "short-term")):
+        if ref and fin(ref.get(k)) and fin(row[k]) and ref[k] - row[k] >= 10:
+            warn.append({"cat": "health", "m": f"Model health: walk-forward quality of the {name} G indicator fell from {ref[k]} to {row[k]} over the last month. Trust its signals less until it recovers."})
+    if fin(row["brier"]) and (row["nCal"] or 0) >= 30 and row["brier"] > 0.27:
+        warn.append({"cat": "health", "m": f"Model health: calibration is weak (Brier {row['brier']:.3f} over {row['nCal']} checked statements; 0.25 is a coin flip). Stated certainties are being pulled toward the real hit rate."})
+    if fin(row["pfA"]) and fin(row["pfH"]) and (h.get("pfDays") or 0) >= 60 and row["pfH"] - row["pfA"] > 0.15:
+        warn.append({"cat": "health", "m": f"Model health: the advice portfolio trails buy-and-hold by {(row['pfH'] - row['pfA']) * 100:.0f} percentage points over {h.get('pfDays'):.0f} days."})
+    return row, warn
+
+
+def digest_text(latest: dict, hrow: dict) -> str:
+    sig = lambda g, h: {1: "BUY", -1: "SELL"}.get(((g or {}).get(h) or {}).get("s"), "-")
+    lines = []
+    for s, a in (latest.get("assets") or {}).items():
+        adv = a.get("advice") or {}
+        p = a.get("p") or 0
+        lines.append(f"{s} {p:,.{2 if p >= 1000 else 4}f} | {adv.get('inv', '-')} / {adv.get('trd', '-')} | "
+                     f"G-ST {sig(a.get('G'), 'ST')} G-MT {sig(a.get('G'), 'MT')} | risk {adv.get('risk', '-')}")
+    pf = ""
+    if fin(hrow.get("pfA")) and fin(hrow.get("pfH")):
+        pf = f" | advice portfolio {hrow['pfA'] * 100:+.1f}% vs hold {hrow['pfH'] * 100:+.1f}%"
+    model = (f"Model: walk-forward G-ST {hrow.get('wfST', '-')}, G-MT {hrow.get('wfMT', '-')}/100 | "
+             f"weights: {'learned' if hrow.get('flST') or hrow.get('flMT') else 'default'}{pf}")
+    return "\n".join(lines + ["", model, "Model output, not financial advice."])
+
+
+def maybe_digest(latest: dict, hrow: dict, dry: bool) -> bool:
+    hour = os.environ.get("DIGEST_HOUR", "8").strip().lower()
+    if dry or hour in ("off", "no", "none", "") or not channels_configured():
+        return False
+    now = local_now()
+    try:
+        if now.hour < int(hour):
+            return False
+    except ValueError:
+        return False
+    sent_path = DATA / "notify.json"
+    sent = read_json(sent_path, {})
+    key = f"digest:{now:%Y-%m-%d}"
+    if key in sent:
+        return False
+    if push(digest_text(latest, hrow), "digest", f"Crypto Intelligence - daily briefing {now:%d %b}"):
+        sent[key] = time.time()
+        write_json(sent_path, sent, pretty=True)
+        return True
+    return False
+
+
+def step_summary(latest: dict, hrow: dict, problems: list[str], n_sent: int) -> None:  # noqa: C901
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    sig = lambda g, h: {1: "BUY", -1: "SELL"}.get(((g or {}).get(h) or {}).get("s"), "-")
+    cov = latest.get("cov") or {}
+    out = ["## Crypto Intelligence - server loop", "",
+           f"Runs on **{SOURCE_NAME.get(SOURCE, SOURCE)}** · derivatives data for **{cov.get('deriv', '?')} of {cov.get('n', '?')}** coins"
+           f" (funding {cov.get('fund', '?')}, open interest {cov.get('oi', '?')}, long/short {cov.get('ls', '?')})"
+           f" · {cov.get('spotFb', 0)} coin(s) priced from a fallback exchange"
+           + (" · uses your synced settings" if (latest.get("sync") or {}).get("keys") else ""), ""]
+    if problems:
+        out += ["**Run rejected, previous state kept:**", ""] + [f"- {p}" for p in problems] + [""]
+    out += ["| Asset | Price | ST | MT | LT | G-ST | G-MT | Advice | Data |", "|---|---:|---:|---:|---:|---|---|---|---|"]
+    for s, a in (latest.get("assets") or {}).items():
+        sc = a.get("score") or {}
+        adv = a.get("advice") or {}
+        out.append(f"| {s} | {a.get('p', 0):,.4f} | {sc.get('ST', 0):+.2f} | {sc.get('MT', 0):+.2f} | {sc.get('LT', 0):+.2f} | "
+                   f"{sig(a.get('G'), 'ST')} | {sig(a.get('G'), 'MT')} | {adv.get('inv', '-')} / {adv.get('trd', '-')} | {a.get('via', '')} |")
+    if hrow:
+        out += ["", f"Walk-forward G-ST **{hrow.get('wfST')}**, G-MT **{hrow.get('wfMT')}** / 100 · "
+                    f"Brier {hrow.get('brier') if hrow.get('brier') is None else round(hrow['brier'], 3)} · "
+                    f"learned weights ST {hrow.get('flST')}, MT {hrow.get('flMT')} · notifications sent: {n_sent}"]
+    try:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write("\n".join(out) + "\n")
+    except OSError:
+        pass
+
+
+def process_result(res: dict, dry: bool = False, inbox_files: list[Path] | None = None) -> int:
+    problems = validate(res)
+    latest = (res or {}).get("latest") or {}
+    if problems:
+        for p in problems:
+            log("REJECTED: " + p)
+        step_summary(latest, {}, problems, 0)
+        return 1
+
+    now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+    state = {"version": 5, "source": SOURCE, "updated": now_iso, "cid1": res["cid1"], "cid_al": res.get("cid_al") or {}}
+    n_state = write_json(DATA / "state.json", state)
+    latest["updated"] = now_iso
+    latest["source"] = SOURCE
+    write_json(DATA / "latest.json", latest, pretty=True)
+    n_rows = append_history(res.get("snap") or {})
+
+    cfg = read_json(ROOT / "config.json", {})
+    alert_on = lambda c: (cfg.get("alerts") or {}).get(c, 1) != 0
+    hrow, warns = update_health(res.get("health") or {})
+    cov = latest.get("cov") or {}
+    if cov.get("n") and cov.get("deriv", 0) == 0 and SOURCE != "github":
+        warns.append({"cat": "health", "m": f"Your server ({SOURCE}) could not get derivatives data from Binance or any fallback exchange. Funding, open interest and long/short inputs are missing."})
+    if cov.get("n") and cov.get("spotFb", 0) == cov.get("n"):
+        warns.append({"cat": "health", "m": "Binance prices were not reachable this hour, so all coins were analysed with fallback exchange prices (Coinbase, OKX, Bybit or Kraken). Order-flow inputs are left out until Binance answers again."})
+    sync = latest.get("sync") or {}
+    if sync.get("error"):
+        warns.append({"cat": "health", "m": f"The server could not open your synced settings ({sync['error']}). Check that the CID_SYNC_KEY secret matches your sync passphrase."})
+    if os.environ.get("CID_TAKEOVER"):
+        warns.append({"cat": "health", "m": "Your own server has stopped reporting, so GitHub's US runner took over the hourly loop (without derivatives data). Check it with: sudo systemctl status cid-loop.timer"})
+    notes = list(res.get("notes") or []) + [w for w in warns if alert_on("health")]
+    n_sent = send_notes(notes, dry)
+    digest = maybe_digest(latest, hrow, dry)
+
+    log(f"state.json {n_state / 1024:.0f} KB | {len(latest.get('assets', {}))} assets | "
+        f"{len(latest.get('errors') or [])} asset errors | {n_rows} snapshots today | "
+        f"{len(notes)} alerts, {n_sent} pushed{' + daily briefing' if digest else ''}{' (dry run)' if dry else ''}")
+    log(f"runs on {SOURCE_NAME.get(SOURCE, SOURCE)} | derivatives data for {cov.get('deriv', '?')} of {cov.get('n', '?')} coins"
+        f" (funding {cov.get('fund', '?')}, open interest {cov.get('oi', '?')}, long/short {cov.get('ls', '?')})"
+        f" | {cov.get('spotFb', 0)} coin(s) priced from a fallback exchange"
+        + (f" | synced settings from {sync.get('dev')}" if sync.get("keys") else ""))
+    for s, a in (latest.get("assets") or {}).items():
+        if a.get("via"):
+            log(f"  {s}: {a['via']}")
+    if PROXY_STATS:
+        log("fallback requests: " + ", ".join(f"{h} {v[0]} ok / {v[1]} failed" for h, v in sorted(PROXY_STATS.items())))
+    log(f"model health: walk-forward G-ST {hrow['wfST']} / G-MT {hrow['wfMT']} | Brier {hrow['brier']} | "
+        f"learned weights ST={hrow['flST']} MT={hrow['flMT']}")
+    if n_state > STATE_WARN_BYTES:
+        log("WARNING: state.json is above 4 MB; browsers may refuse to store it.")
+    for e in latest.get("errors") or []:
+        log("asset error: " + e)
+    step_summary(latest, hrow, [], n_sent)
+    for f in inbox_files or []:
+        f.unlink(missing_ok=True)
+    if inbox_files:
+        log(f"merged and removed {len(inbox_files)} device history file(s) from data/inbox/")
+    return 0
+
+
+# ----------------------------------------------------------------------------- main
+def main(argv: list[str]) -> int:
+    if "-h" in argv or "--help" in argv:
+        print(__doc__)
+        return 0
+    if "--test-alert" in argv:
+        if not channels_configured():
+            log("no channel configured: set NTFY_TOPIC and/or TELEGRAM_TOKEN + TELEGRAM_CHAT_ID")
+            return 1
+        ok = push("Test alert from your Crypto Intelligence server loop. Phone alerts are working.", "test")
+        log("test alert sent" if ok else "test alert FAILED")
+        return 0 if ok else 1
+    if "--notify-failure" in argv:
+        i = argv.index("--notify-failure")
+        url = argv[i + 1] if len(argv) > i + 1 else ""
+        if channels_configured():
+            push(f"The server loop failed. Signals were not updated this hour. {url}".strip(), "fail",
+                 "Crypto Intelligence - server loop failed")
+        return 0
+
+    dry = "--dry-run" in argv
+    if not (ROOT / "index.html").exists():
+        log("index.html not found next to run.py")
+        return 2
+    DATA.mkdir(exist_ok=True)
+    inbox, inbox_files = read_inbox()
+    httpd = start_server()
+    res, logs = None, []
+    try:
+        for attempt in (1, 2):
+            try:
+                t0 = time.time()
+                res, logs = run_page(inbox)
+                log(f"headless cycle finished in {time.time() - t0:.0f} s")
+                break
+            except Exception as exc:
+                log(f"headless run failed (attempt {attempt}): {exc}")
+                if attempt == 2:
+                    return 1
+                time.sleep(20)
+    finally:
+        httpd.shutdown()
+    for line in logs[-25:]:
+        log("page " + line[:300])
+    return process_result(res, dry, inbox_files)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main(sys.argv[1:]))
