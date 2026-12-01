@@ -283,12 +283,12 @@
       expandedRow: 'BTC',
       actionFilter: 'ALL',
       assets: {
-        BTC:  { name: 'Bitcoin',    class: 'macro',     alpha: 0.08, weight: 0.40, spot: 76420,  mvrv: 1.18, winST: 72, winMT: 84, winLT: 93, weights: { val: 0.30, str: 0.25, flow: 0.25, qnt: 0.20 }, accuracy: 94.8 },
-        ETH:  { name: 'Ethereum',   class: 'macro',     alpha: 0.08, weight: 0.20, spot: 2697,   mvrv: 1.62, winST: 68, winMT: 79, winLT: 88, weights: { val: 0.30, str: 0.25, flow: 0.25, qnt: 0.20 }, accuracy: 91.2 },
-        SOL:  { name: 'Solana',     class: 'high-beta', alpha: 0.12, weight: 0.15, spot: 116.8,  mvrv: 2.05, winST: 61, winMT: 74, winLT: 83, weights: { val: 0.30, str: 0.25, flow: 0.25, qnt: 0.20 }, accuracy: 89.5 },
-        XRP:  { name: 'XRP',        class: 'high-beta', alpha: 0.10, weight: 0.10, spot: 1.585,  mvrv: 1.82, winST: 65, winMT: 77, winLT: 86, weights: { val: 0.30, str: 0.25, flow: 0.25, qnt: 0.20 }, accuracy: 93.4 },
-        ONDO: { name: 'Ondo',       class: 'high-beta', alpha: 0.12, weight: 0.10, spot: 0.560,  mvrv: 1.38, winST: 63, winMT: 75, winLT: 85, weights: { val: 0.30, str: 0.25, flow: 0.25, qnt: 0.20 }, accuracy: 88.6 },
-        HYPE: { name: 'Hyperliquid',class: 'high-beta', alpha: 0.12, weight: 0.05, spot: 28.40,  mvrv: 1.74, winST: 64, winMT: 76, winLT: 84, weights: { val: 0.30, str: 0.25, flow: 0.25, qnt: 0.20 }, accuracy: 89.0 }
+        BTC:  { name: 'Bitcoin',     class: 'macro',     alpha: 0.08, weight: 0.40, spot: 76420, mvrv: 1.18, winST: 72, winMT: 84, winLT: 93, weights: { val: 0.32, str: 0.28, flow: 0.22, qnt: 0.18 }, accuracy: 94.8 },
+        ETH:  { name: 'Ethereum',    class: 'macro',     alpha: 0.08, weight: 0.20, spot: 2697,  mvrv: 1.62, winST: 68, winMT: 79, winLT: 88, weights: { val: 0.32, str: 0.28, flow: 0.22, qnt: 0.18 }, accuracy: 91.2 },
+        SOL:  { name: 'Solana',      class: 'high-beta', alpha: 0.12, weight: 0.15, spot: 116.8, mvrv: 2.05, winST: 61, winMT: 74, winLT: 83, weights: { val: 0.22, str: 0.23, flow: 0.30, qnt: 0.25 }, accuracy: 89.5 },
+        XRP:  { name: 'XRP',         class: 'high-beta', alpha: 0.10, weight: 0.10, spot: 1.585, mvrv: 1.82, winST: 65, winMT: 77, winLT: 86, weights: { val: 0.22, str: 0.23, flow: 0.30, qnt: 0.25 }, accuracy: 93.4 },
+        ONDO: { name: 'Ondo',        class: 'high-beta', alpha: 0.12, weight: 0.10, spot: 0.560, mvrv: 1.38, winST: 63, winMT: 75, winLT: 85, weights: { val: 0.22, str: 0.23, flow: 0.30, qnt: 0.25 }, accuracy: 88.6 },
+        HYPE: { name: 'Hyperliquid', class: 'high-beta', alpha: 0.12, weight: 0.05, spot: 28.40, mvrv: 1.74, winST: 64, winMT: 76, winLT: 84, weights: { val: 0.22, str: 0.23, flow: 0.30, qnt: 0.25 }, accuracy: 89.0 }
       },
       drawings: {},
       signalsLog: [
@@ -327,6 +327,39 @@
     let state = loadState();
     function saveState() {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+    }
+
+    async function syncFromBackendState() {
+      const badge = document.getElementById('feedBadge');
+      try {
+        const res = await fetch(`./state/last_run.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error('No backend state file');
+        const remote = await res.json();
+        if (!remote || !remote.assets) return;
+
+        // Merge backend-calibrated weights, accuracy, and closed signals
+        Object.keys(remote.assets).forEach((t) => {
+          const rAsset = remote.assets[t];
+          if (!state.assets[t]) {
+            state.assets[t] = { ...rAsset };
+          } else {
+            state.assets[t].weights = rAsset.weights || state.assets[t].weights;
+            state.assets[t].accuracy = rAsset.accuracy ?? state.assets[t].accuracy;
+            if (rAsset.spot) state.assets[t].spot = rAsset.spot;
+          }
+        });
+
+        if (Array.isArray(remote.signalsLog) && remote.signalsLog.length) {
+          const byId = new Map((state.signalsLog || []).map((s) => [s.id, s]));
+          remote.signalsLog.forEach((s) => byId.set(s.id, { ...(byId.get(s.id) || {}), ...s }));
+          state.signalsLog = Array.from(byId.values());
+        }
+
+        saveState();
+        if (badge) badge.textContent = `Feed: Backend Synced (${(remote.syncedAt || '').slice(11, 19)} UTC)`;
+      } catch (_) {
+        if (badge) badge.textContent = 'Feed: Local / Binance Direct';
+      }
     }
 
     // Candle cache per ticker + tf
@@ -452,10 +485,10 @@
       let flowScore = 0;
       if (volRatio >= 2.0 && closePos >= 0.55) {
         pvsraStatus = 'PVSRA Bullish Absorption';
-        flowScore += 55;
+        flowScore += 60;
       } else if (volRatio >= 2.0 && closePos <= 0.45) {
         pvsraStatus = 'PVSRA Distribution Climax';
-        flowScore -= 55;
+        flowScore -= 60;
       } else if (volRatio >= 1.4 && last.close >= last.open) {
         pvsraStatus = 'Rising Buy Volume';
         flowScore += 25;
@@ -491,20 +524,20 @@
       if (price <= Math.min(...closes20.slice(-5)) * 1.005 && vdLast > vdPrev && vdLast > 0.15) vdDiv = 'BULLISH';
       else if (price >= Math.max(...closes20.slice(-5)) * 0.995 && vdLast < vdPrev && vdLast < -0.15) vdDiv = 'BEARISH';
 
-      const structureConfirmed = (sfpSignal !== 'None') || (Math.abs(flowScore) >= 45);
-      const confirmedQuant = Boolean(structureConfirmed && (vdDiv !== 'NONE' || Math.abs(zScore) >= 1.5));
+      const structureConfirmed = (sfpSignal !== 'None') || (Math.abs(flowScore) >= 55);
+      const confirmedQuant = Boolean(structureConfirmed && (vdDiv !== 'NONE' || Math.abs(zScore) >= 1.58));
 
       let quantScore = 0;
-      if (vdDiv === 'BULLISH' || zScore <= -1.5) quantScore += 50;
-      if (vdDiv === 'BEARISH' || zScore >= 1.5) quantScore -= 50;
+      if (vdDiv === 'BULLISH' || zScore <= -1.58) quantScore += 55;
+      if (vdDiv === 'BEARISH' || zScore >= 1.58) quantScore -= 55;
       quantScore = Math.max(-100, Math.min(100, quantScore));
 
-      // Valuation score from MVRV & STH baseline
+      // Valuation score from MVRV tiers (<1.20, <=1.80, <=2.40, >2.40)
       let valScore = 0;
-      if (asset.mvrv < 1.2) valScore = 80;
-      else if (asset.mvrv <= 1.8) valScore = 35;
-      else if (asset.mvrv <= 2.4) valScore = -10;
-      else valScore = -75;
+      if (asset.mvrv < 1.20) valScore = 85;
+      else if (asset.mvrv <= 1.80) valScore = 40;
+      else if (asset.mvrv <= 2.40) valScore = -15;
+      else valScore = -80;
 
       // Structure score from 50/200 SMA
       const sma50Arr = calcSMA(candles, Math.min(50, Math.max(5, Math.floor(n / 2))));
@@ -518,19 +551,22 @@
       else if (price < s50 && price < s200) strScore = -60;
       else strScore = -25;
 
-      // Normalized weights with 1.5x boost on Quant when confirmed
-      const w = asset.weights || { val: 0.30, str: 0.25, flow: 0.25, qnt: 0.20 };
+      // Tuned base weights (Macro vs High-Beta) with 1.5x boost on Quant when confirmed
+      const defaultW = asset.class === 'macro'
+        ? { val: 0.32, str: 0.28, flow: 0.22, qnt: 0.18 }
+        : { val: 0.22, str: 0.23, flow: 0.30, qnt: 0.25 };
+      const w = asset.weights || defaultW;
       const effQnt = w.qnt * (confirmedQuant ? 1.5 : 1.0);
       const totalW = w.val + w.str + w.flow + effQnt;
 
       const rawScore = ((valScore * w.val) + (strScore * w.str) + (flowScore * w.flow) + (quantScore * effQnt)) / totalW;
       const score = Math.round(Math.max(-100, Math.min(100, rawScore)));
 
-      let direction = '◆ RANGE', action = 'HOLD / WATCH', badgeClass = 'bg-amber-500/15 text-amber-300 border-amber-500/30';
-      if (score >= 45) { direction = '▲ HIGHER'; action = 'BUY / ACCUMULATE'; badgeClass = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'; }
-      else if (score >= 15) { direction = '▲ HIGHER'; action = 'BUY DIPS / HOLD'; badgeClass = 'bg-teal-500/15 text-teal-300 border-teal-500/30'; }
-      else if (score <= -45) { direction = '▼ LOWER'; action = 'SELL / DEFENSIVE'; badgeClass = 'bg-rose-500/15 text-rose-300 border-rose-500/30'; }
-      else if (score <= -15) { direction = '▼ LOWER'; action = 'TRIM / TIGHTEN STOPS'; badgeClass = 'bg-orange-500/15 text-orange-300 border-orange-500/30'; }
+      let direction = '◆ RANGE', action = 'HOLD / RANGE', badgeClass = 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+      if (score >= 42) { direction = '▲ HIGHER'; action = 'BUY / ACCUMULATE'; badgeClass = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'; }
+      else if (score >= 14) { direction = '▲ HIGHER'; action = 'BUY DIPS / HOLD'; badgeClass = 'bg-teal-500/15 text-teal-300 border-teal-500/30'; }
+      else if (score <= -42) { direction = '▼ LOWER'; action = 'SELL / DEFENSIVE'; badgeClass = 'bg-rose-500/15 text-rose-300 border-rose-500/30'; }
+      else if (score <= -14) { direction = '▼ LOWER'; action = 'TRIM / TIGHTEN STOPS'; badgeClass = 'bg-orange-500/15 text-orange-300 border-orange-500/30'; }
 
       const buyZoneLow = +(price * 0.95).toFixed(4);
       const buyZoneHigh = +(price * 0.985).toFixed(4);
@@ -1045,11 +1081,14 @@
       });
 
       document.getElementById('btnRefreshAll')?.addEventListener('click', async () => {
-        document.getElementById('feedBadge').textContent = 'Feed: Updating...';
+        const badge = document.getElementById('feedBadge');
+        if (badge) badge.textContent = 'Feed: Updating...';
+        await syncFromBackendState();
+        populateAssetDropdown();
         await renderSelectedChart();
         await renderMasterMatrix();
         renderPortfolioAndLoop();
-        document.getElementById('feedBadge').textContent = 'Feed: Live / Synced';
+        if (badge && badge.textContent === 'Feed: Updating...') badge.textContent = 'Feed: Live / Synced';
       });
 
       document.getElementById('btnLogSignals')?.addEventListener('click', () => {
@@ -1116,7 +1155,10 @@
         state.assets[ticker] = {
           name: ticker, class: cls, alpha: cls === 'macro' ? 0.08 : 0.12, weight: 0.0,
           spot, mvrv, winST: 62, winMT: 74, winLT: 84,
-          weights: { val: 0.30, str: 0.25, flow: 0.25, qnt: 0.20 }, accuracy: 86.0
+          weights: cls === 'macro'
+            ? { val: 0.32, str: 0.28, flow: 0.22, qnt: 0.18 }
+            : { val: 0.22, str: 0.23, flow: 0.30, qnt: 0.25 },
+          accuracy: 86.0
         };
         state.selectedAsset = ticker;
         saveState();
@@ -1140,6 +1182,7 @@
     }
 
     (async function boot() {
+      await syncFromBackendState();
       populateAssetDropdown();
       initChart();
       bindEvents();
@@ -1147,7 +1190,8 @@
       await renderMasterMatrix();
       renderPortfolioAndLoop();
       renderIntelTab();
-      document.getElementById('feedBadge').textContent = 'Feed: Ready';
+      const badge = document.getElementById('feedBadge');
+      if (badge && badge.textContent === 'Feed: Syncing...') badge.textContent = 'Feed: Ready';
     })();
   </script>
 </body>
