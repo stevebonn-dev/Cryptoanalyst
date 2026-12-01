@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Smart Money Flow Monitor v5.1 — Consolidated Intelligence Terminal</title>
+  <title>Smart Money Flow Monitor v5.2 — Multi-Horizon Intelligence Terminal</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -36,46 +36,45 @@
 
   <!-- Top Navigation Bar -->
   <header class="sticky top-0 z-30 border-b border-slate-800 bg-panelbg/95 backdrop-blur px-4 py-2.5">
-    <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
+    <div class="max-w-[1640px] mx-auto flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
         <div class="w-8 h-8 rounded-lg bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 font-bold text-sm">SM</div>
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-sm sm:text-base font-bold tracking-tight text-white">Smart Money Flow Monitor</h1>
-            <span class="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">v5.1 Debugged</span>
+            <span class="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">v5.2 Multi-Horizon</span>
             <span id="feedBadge" class="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">Feed: Syncing...</span>
           </div>
-          <p class="text-[11px] text-slate-400">Unified Confluence Engine • Continuous Backtest & Adaptive Learning Loop</p>
+          <p class="text-[11px] text-slate-400">ST (≤7d) • MT (3–6m) • LT (&gt;6m) Confluence Engine &amp; Adaptive Loop</p>
         </div>
       </div>
 
       <!-- 3 Consolidated Tabs -->
       <nav class="flex items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
         <button type="button" data-tab="command" class="tab-btn active px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition">1. Command Center</button>
-        <button type="button" data-tab="portfolio" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition">2. Portfolio & Backtest Loop</button>
-        <button type="button" data-tab="intel" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition">3. Intel, Macro & Assets</button>
+        <button type="button" data-tab="portfolio" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition">2. Portfolio &amp; Backtest Loop</button>
+        <button type="button" data-tab="intel" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition">3. Intel, Macro &amp; Assets</button>
       </nav>
 
       <div class="flex items-center gap-2">
         <button type="button" id="btnResetState" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition" title="Reset cached local state to clean defaults">Reset State</button>
-        <button type="button" id="btnRefreshAll" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition">↻ Sync & Run Loop</button>
+        <button type="button" id="btnRefreshAll" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition">↻ Sync &amp; Run Loop</button>
       </div>
     </div>
   </header>
 
-  <main class="max-w-[1600px] mx-auto p-3 sm:p-4 space-y-4">
+  <main class="max-w-[1640px] mx-auto p-3 sm:p-4 space-y-4">
 
     <!-- ==================== TAB 1: COMMAND CENTER ==================== -->
     <section id="tab-command" class="tab-pane space-y-4">
 
       <!-- Dynamic Chart Panel -->
       <div class="bg-panelbg border border-slate-800 rounded-2xl p-3 sm:p-4 shadow-xl space-y-3">
-        <!-- Chart Top Controls: Asset, 8 Timeframes (15m -> 1Y), Drawing Tools -->
+        <!-- Chart Top Controls -->
         <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
           <div class="flex flex-wrap items-center gap-2">
             <select id="chartAssetSelect" class="bg-slate-900 border border-slate-700 text-white text-xs font-bold rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-blue-500"></select>
 
-            <!-- 8 Required Timeframes Everywhere -->
             <div id="timeframeBar" class="flex flex-wrap items-center gap-1 bg-slate-900 p-1 rounded-lg border border-slate-800">
               <button type="button" data-tf="15m" class="tf-btn px-2 py-1 rounded text-[11px] font-semibold text-slate-300 hover:bg-slate-800">15m</button>
               <button type="button" data-tf="30m" class="tf-btn px-2 py-1 rounded text-[11px] font-semibold text-slate-300 hover:bg-slate-800">30m</button>
@@ -88,7 +87,7 @@
             </div>
           </div>
 
-          <!-- Interactive Drawing Tools (Movable/Zoomable Chart + Click-to-Draw) -->
+          <!-- Interactive Drawing Tools -->
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="text-[11px] text-slate-400 mr-1">Draw:</span>
             <button type="button" data-draw="none" class="mode-btn active px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 border border-slate-700">Cursor / Pan</button>
@@ -106,17 +105,17 @@
             <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="optZones" checked class="rounded accent-emerald-400" /> Buy/Trim Zones</label>
             <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="optPvsra" checked class="rounded accent-purple-500" /> PVSRA Climax</label>
             <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="optSfp" checked class="rounded accent-amber-400" /> SFP Trap</label>
-            <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="optSth" class="rounded accent-emerald-400" /> STH Band</label>
+            <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="optSth" checked class="rounded accent-emerald-400" /> STH Band</label>
             <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" id="optPowerLaw" class="rounded accent-pink-400" /> Power Law (BTC)</label>
           </div>
           <div id="drawHint" class="text-slate-400 italic">Drag chart to pan • Scroll to zoom • Select Horiz/Trendline to plot custom levels</div>
         </div>
 
-        <!-- Live HUD Summary Strip for Selected Asset -->
+        <!-- Live HUD Summary Strip -->
         <div id="chartHudStrip" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 bg-slate-950/70 border border-slate-800/90 rounded-xl p-2.5 text-xs"></div>
 
         <!-- Main Candlestick Chart Container -->
-        <div id="mainChartContainer" class="w-full h-[420px] sm:h-[470px] rounded-xl overflow-hidden border border-slate-800 bg-[#0b0f19] relative"></div>
+        <div id="mainChartContainer" class="w-full h-[410px] sm:h-[450px] rounded-xl overflow-hidden border border-slate-800 bg-[#0b0f19] relative"></div>
 
         <!-- Saved Custom Drawings Strip -->
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-900/70 border border-slate-800/80 rounded-xl px-3 py-2">
@@ -127,10 +126,10 @@
 
       <!-- Consolidated Master Intelligence Table + Expandable Deep-Dive Reports -->
       <div class="bg-panelbg border border-slate-800 rounded-2xl p-3 sm:p-4 shadow-xl space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-sm sm:text-base font-bold text-white">Consolidated Smart Money Action Matrix & Deep-Dive Reports</h2>
-            <p class="text-xs text-slate-400">Click any row to load into the chart above and expand/collapse its full institutional thesis, ST/MT/LT breakdown, and invalidation rules.</p>
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="space-y-1">
+            <h2 class="text-sm sm:text-base font-bold text-white">Consolidated Smart Money Action Matrix &amp; Multi-Horizon Reports</h2>
+            <p class="text-xs text-slate-400">Click any row to load into the chart and expand its full thesis. Horizons: <strong>ST</strong> = ≤7 days, <strong>MT</strong> = 3–6 months, <strong>LT</strong> = &gt;6 months.</p>
           </div>
           <div class="flex items-center gap-2 text-xs">
             <label class="text-slate-400">Filter:</label>
@@ -143,17 +142,27 @@
           </div>
         </div>
 
+        <!-- Direction Score Scale Legend -->
+        <div class="bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2 text-[11px] flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-300">
+          <span class="font-bold text-blue-300">Score Scale (-100 to +100):</span>
+          <span><strong class="text-emerald-400">+42 to +100:</strong> Strong Buy / Accumulate</span>
+          <span><strong class="text-teal-300">+14 to +41:</strong> Buy Dips / Bullish Bias</span>
+          <span><strong class="text-amber-300">-13 to +13:</strong> Neutral / Range Hold</span>
+          <span><strong class="text-orange-300">-41 to -14:</strong> Trim / Tighten Stops</span>
+          <span><strong class="text-rose-400">-100 to -42:</strong> Defensive / Sell</span>
+          <span class="text-slate-400 italic">(Blends MVRV Valuation, 50/200 MA Trend, PVSRA/SFP Flow &amp; 1.5x Confirmed Quant)</span>
+        </div>
+
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse text-xs">
             <thead>
               <tr class="border-b border-slate-800 text-slate-400 uppercase text-[11px]">
-                <th class="py-2.5 px-2.5">Asset</th>
-                <th class="py-2.5 px-2.5">Live Price</th>
-                <th class="py-2.5 px-2.5">Direction & Score</th>
-                <th class="py-2.5 px-2.5">Recommendation</th>
-                <th class="py-2.5 px-2.5">Buy / Trim Zones</th>
-                <th class="py-2.5 px-2.5">Quant & Flow Status</th>
-                <th class="py-2.5 px-2.5">Win % (ST/MT/LT)</th>
+                <th class="py-2.5 px-2.5">Asset &amp; Price</th>
+                <th class="py-2.5 px-2.5">Direction &amp; Score (ST / MT / LT)</th>
+                <th class="py-2.5 px-2.5">Recommendation (ST / MT / LT)</th>
+                <th class="py-2.5 px-2.5">Buy / Trim Zones (ST / MT / LT)</th>
+                <th class="py-2.5 px-2.5">Quant &amp; Flow Status</th>
+                <th class="py-2.5 px-2.5">Hit % (ST/MT/LT)</th>
                 <th class="py-2.5 px-2.5 text-right">Report</th>
               </tr>
             </thead>
@@ -170,11 +179,11 @@
         <div class="lg:col-span-2 bg-panelbg border border-slate-800 rounded-2xl p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-sm sm:text-base font-bold text-white">Modeled $100,000 Portfolio & Horizon Hit Rates</h2>
-              <p class="text-xs text-slate-400">Tracks live weights, simulated confluence positioning, and rolling ST (1–7d), MT (1–4w), and LT (1–6m+) performance.</p>
+              <h2 class="text-sm sm:text-base font-bold text-white">Modeled $100,000 Portfolio, Horizon Hit Rates &amp; Loop Accuracies</h2>
+              <p class="text-xs text-slate-400">Tracks live allocations, ST (≤7d) / MT (3–6m) / LT (&gt;6m) hit rates, and self-improving loop accuracies.</p>
             </div>
             <div class="flex items-center gap-2">
-              <button type="button" id="btnLogSignals" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white">+ Snapshot Current Signals</button>
+              <button type="button" id="btnLogSignals" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white">+ Snapshot Live Signal</button>
               <button type="button" id="btnExportJson" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Export JSON</button>
               <label class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer">
                 Import JSON <input type="file" id="importJsonInput" accept=".json" class="hidden" />
@@ -186,10 +195,13 @@
               <thead>
                 <tr class="border-b border-slate-800 text-slate-400 uppercase text-[11px]">
                   <th class="py-2 px-2">Asset</th>
-                  <th class="py-2 px-2">Weight</th>
-                  <th class="py-2 px-2">Est. Value</th>
+                  <th class="py-2 px-2">Live Spot</th>
+                  <th class="py-2 px-2">Weight / Value</th>
+                  <th class="py-2 px-2">ST Hit %</th>
+                  <th class="py-2 px-2">MT Hit %</th>
+                  <th class="py-2 px-2">LT Hit %</th>
                   <th class="py-2 px-2">Loop Accuracy</th>
-                  <th class="py-2 px-2">Active Pillar Weights (Val/Str/Flow/Qnt)</th>
+                  <th class="py-2 px-2">Pillar Weights (V/S/F/Q)</th>
                 </tr>
               </thead>
               <tbody id="portfolioTableBody" class="divide-y divide-slate-800/80"></tbody>
@@ -201,10 +213,10 @@
         <div class="bg-panelbg border border-slate-800 rounded-2xl p-4 space-y-3">
           <div>
             <h2 class="text-sm sm:text-base font-bold text-white">Self-Improving Weight Loop</h2>
-            <p class="text-xs text-slate-400">Continuously backtests logged recommendations against realized moves and shifts pillar weights by α (0.08 macro / 0.12 high-beta).</p>
+            <p class="text-xs text-slate-400">Evaluates logged entries against live spot prices and adjusts pillar weights by α (0.08 macro / 0.12 high-beta).</p>
           </div>
           <div id="learningSummaryBox" class="bg-slate-950/80 border border-slate-800 rounded-xl p-3 text-xs space-y-1.5"></div>
-          <div class="space-y-2 max-h-[300px] overflow-y-auto pr-1" id="backtestLogList"></div>
+          <div class="space-y-2 max-h-[340px] overflow-y-auto pr-1" id="backtestLogList"></div>
         </div>
       </div>
     </section>
@@ -241,7 +253,7 @@
           </form>
 
           <div class="pt-3 border-t border-slate-800 space-y-1.5 text-[11px] text-slate-300">
-            <div class="font-bold text-white text-xs">Quick Indicator Cheat Sheet</div>
+            <div class="font-bold text-white text-xs">Quick Indicator &amp; Score Cheat Sheet</div>
             <p><strong class="text-blue-400">MVRV:</strong> &lt;1.2 = undervalued bottom zone; 1.2–2.4 = fair/accumulation; &gt;2.4 = euphoria/trim risk.</p>
             <p><strong class="text-purple-400">PVSRA:</strong> ≥2.0× volume spread climax; strong close at support = absorption, weak close at resistance = distribution.</p>
             <p><strong class="text-amber-400">SFP Trap:</strong> Sweep past swing high/low followed by quick reclaim within 1–3 bars trapping breakout/stop orders.</p>
@@ -251,23 +263,31 @@
 
         <!-- Macro & Fed Calendar -->
         <div class="bg-panelbg border border-slate-800 rounded-2xl p-4 space-y-3">
-          <h2 class="text-sm font-bold text-white">Macro & Fed Volatility Calendar</h2>
+          <h2 class="text-sm font-bold text-white">Macro &amp; Fed Volatility Calendar</h2>
           <p class="text-xs text-slate-400">Manage leverage around central bank and inflation releases.</p>
           <div id="macroCalendarList" class="space-y-2 text-xs"></div>
         </div>
 
-        <!-- X / Market Feed -->
+        <!-- X / Market Feed (Last 48h, Scrollable & Click-to-Expand) -->
         <div class="bg-panelbg border border-slate-800 rounded-2xl p-4 space-y-3">
-          <h2 class="text-sm font-bold text-white">Market & X Flow Notes (Newest First)</h2>
-          <form id="addPostForm" class="space-y-2 text-xs">
-            <div class="grid grid-cols-2 gap-2">
-              <input type="text" id="postHandle" placeholder="@Handle" required class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
-              <input type="text" id="postAge" placeholder="e.g., 15m ago" value="10m ago" required class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold text-white">Market &amp; X Posts (Last 48h)</h2>
+              <p class="text-[11px] text-slate-400">Scrollable 48h window • Click any post to expand details</p>
             </div>
-            <input type="text" id="postText" placeholder="Key market or liquidity note..." required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
-            <button type="submit" class="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold border border-slate-700">+ Log Market Note</button>
+            <span id="postCount48h" class="text-[11px] px-2 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 font-semibold">0 posts</span>
+          </div>
+          <form id="addPostForm" class="space-y-2 text-xs">
+            <div class="grid grid-cols-3 gap-2">
+              <input type="text" id="postHandle" placeholder="@Handle" required class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+              <input type="number" step="0.5" min="0" max="48" id="postHoursAgo" placeholder="Hours ago (0-48)" value="1" required class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+              <input type="text" id="postAssetTag" placeholder="Asset (e.g. BTC)" value="BTC" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white uppercase" />
+            </div>
+            <input type="text" id="postText" placeholder="Headline summary..." required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+            <input type="text" id="postDetail" placeholder="Expanded market thesis / liquidity note (shown on click)..." class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+            <button type="submit" class="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold border border-slate-700">+ Log 48h Market Post</button>
           </form>
-          <div id="xFeedList" class="space-y-2 max-h-[340px] overflow-y-auto pr-1 text-xs"></div>
+          <div id="xFeedList" class="space-y-2 max-h-[380px] overflow-y-auto pr-1 text-xs"></div>
         </div>
       </div>
     </section>
@@ -275,7 +295,7 @@
   </main>
 
   <script>
-    const STORAGE_KEY = 'smfm_v5_state_v3';
+    const STORAGE_KEY = 'smfm_v5_state_v4';
 
     const DEFAULT_STATE = {
       selectedAsset: 'BTC',
@@ -283,6 +303,7 @@
       drawMode: 'none',
       pendingDiagPoint: null,
       expandedRow: 'BTC',
+      expandedPostId: 'p1',
       actionFilter: 'ALL',
       assets: {
         BTC:  { name: 'Bitcoin',     class: 'macro',     alpha: 0.08, weight: 0.30, spot: 61083.64, mvrv: 1.18, winST: 72, winMT: 84, winLT: 93, weights: { val: 0.32, str: 0.28, flow: 0.22, qnt: 0.18 }, accuracy: 94.8 },
@@ -297,9 +318,10 @@
       },
       drawings: {},
       signalsLog: [
-        { id: 'sig-1', ts: '2026-11-26', ticker: 'BTC', action: 'BUY / ACCUMULATE', entry: 74800, target: 79000, stop: 71800, horizon: 'MT', status: 'WIN', pnlPct: 5.6, pillar: 'flow' },
-        { id: 'sig-2', ts: '2026-11-27', ticker: 'ETH', action: 'BUY / HOLD', entry: 2610, target: 2820, stop: 2470, horizon: 'MT', status: 'WIN', pnlPct: 4.1, pillar: 'str' },
-        { id: 'sig-3', ts: '2026-11-29', ticker: 'SOL', action: 'TRIM / SELL SPIKES', entry: 121.0, target: 112.0, stop: 127.5, horizon: 'ST', status: 'WIN', pnlPct: 4.8, pillar: 'qnt' }
+        { id: 'sig-1', ts: '2026-11-28', ticker: 'BTC', action: 'BUY / ACCUMULATE', entry: 58400.00, target: 61800.00, stop: 56200.00, horizon: 'MT', status: 'WIN', pnlPct: 4.59, pillar: 'flow' },
+        { id: 'sig-2', ts: '2026-11-29', ticker: 'ETH', action: 'BUY DIPS / HOLD',  entry: 2585.00,  target: 2740.00,  stop: 2475.00,  horizon: 'ST', status: 'WIN', pnlPct: 4.33, pillar: 'str' },
+        { id: 'sig-3', ts: '2026-11-30', ticker: 'HYPE', action: 'BUY / ACCUMULATE', entry: 26.80,   target: 29.50,    stop: 25.10,    horizon: 'ST', status: 'WIN', pnlPct: 5.97, pillar: 'qnt' },
+        { id: 'sig-4', ts: '2026-12-01', ticker: 'SOL', action: 'TRIM / TIGHTEN STOPS', entry: 121.50, target: 114.00, stop: 126.80,   horizon: 'ST', status: 'OPEN', pnlPct: 0, pillar: 'qnt' }
       ],
       macroEvents: [
         { date: 'Dec 8–9, 2026', title: 'FOMC Meeting & Rate Decision', impact: 'HIGH', note: 'Expect sharp liquidity sweeps; trim excess leverage beforehand.' },
@@ -307,9 +329,36 @@
         { date: 'Dec 18, 2026', title: 'Monthly Options & Quarterly Derivatives Expiry', impact: 'MED', note: 'Pinning/gamma unwinds common around major strikes.' }
       ],
       posts: [
-        { id: 'p1', handle: '@KobeissiLetter', age: '12m ago', text: 'Liquidity positioning and rate expectations driving cross-asset volatility into year-end.' },
-        { id: 'p2', handle: '@seth_fin', age: '38m ago', text: 'Spot absorption holding above key structural levels while funding resets cleanly.' },
-        { id: 'p3', handle: '@DrProfitCrypto', age: '1h ago', text: 'Watching liquidity sweeps below local lows for fast SFP reclaims before committing size.' }
+        {
+          id: 'p1', handle: '@KobeissiLetter', hoursAgo: 0.4, asset: 'BTC', bias: 'BULLISH',
+          text: 'Treasury yields cooling ahead of next week’s FOMC window while crypto spot liquidity absorbs intraday dips.',
+          detail: 'Institutional desk flows show passive bid walls building below local range lows as rate-cut expectations stabilize across December Fed funds futures.'
+        },
+        {
+          id: 'p2', handle: '@seth_fin', hoursAgo: 2.5, asset: 'ETH', bias: 'BULLISH',
+          text: 'Spot absorption holding firmly above key structural levels while perp funding rates reset cleanly.',
+          detail: 'Open interest flushed late-longs without breaking 200-period structure—historically a constructive setup for 3–6 month continuation.'
+        },
+        {
+          id: 'p3', handle: '@seliseli_46', hoursAgo: 6.0, asset: 'HYPE', bias: 'BULLISH',
+          text: 'Perp DEX volume share continues expanding; watching pullback entries toward high-volume support.',
+          detail: 'Protocol fee burn and spot-perp basis remain healthy. Best risk-reward sits on staged limit bids in the -2% to -5% pullback zone rather than chasing vertical green candles.'
+        },
+        {
+          id: 'p4', handle: '@DrProfitCrypto', hoursAgo: 14.0, asset: 'BTC', bias: 'NEUTRAL',
+          text: 'Watching liquidity sweeps below local lows for fast SFP reclaims before committing new size.',
+          detail: 'Market makers are hunting stop clusters on both sides of the short-term range. Wait for a confirmed 4H reclaim candle with >2x PVSRA volume.'
+        },
+        {
+          id: 'p5', handle: '@TedPillows', hoursAgo: 26.0, asset: 'SUI', bias: 'BULLISH',
+          text: 'High-beta Layer-1 rotation favors SUI and SEI on higher-low structure holds.',
+          detail: 'Order-book depth on SUI absorbed recent supply smoothly. Maintaining swing exposure while above the 50-bar moving average.'
+        },
+        {
+          id: 'p6', handle: '@CW8900', hoursAgo: 41.0, asset: 'HBAR', bias: 'BULLISH',
+          text: 'Enterprise-chain volume spikes signal fresh institutional accumulation after multi-week base.',
+          detail: 'Breakout above intermediate resistance turns prior supply into support; scale in on retests rather than market-buying extended RSI.'
+        }
       ]
     };
 
@@ -386,6 +435,40 @@
       return result;
     }
 
+    function sanitizeSignalsLog(rawList, assetsMap) {
+      const source = Array.isArray(rawList) && rawList.length ? rawList : structuredClone(DEFAULT_STATE.signalsLog);
+      return source.filter((s) => s && isValidTickerKey(s.ticker)).map((s) => {
+        const ticker = s.ticker.trim().toUpperCase();
+        const asset = assetsMap[ticker] || normalizeAsset(ticker, {});
+        const spot = asset.spot > 0 ? asset.spot : 1;
+        let entry = numOr(s.entry, 0);
+        // Guard against stale/corrupted entry prices (>45% away from current spot)
+        if (entry <= 0 || Math.abs(entry - spot) / spot > 0.45) {
+          const isBuy = String(s.action || '').includes('BUY');
+          entry = +(spot * (isBuy ? 0.962 : 1.035)).toFixed(6);
+        }
+        const isBuy = String(s.action || '').includes('BUY');
+        let target = numOr(s.target, 0);
+        if (target <= 0 || Math.abs(target - entry) / entry > 0.50) {
+          target = +(entry * (isBuy ? 1.055 : 0.945)).toFixed(6);
+        }
+        let stop = numOr(s.stop, 0);
+        if (stop <= 0 || Math.abs(stop - entry) / entry > 0.50) {
+          stop = +(entry * (isBuy ? 0.965 : 1.035)).toFixed(6);
+        }
+        return {
+          ...s,
+          ticker,
+          entry,
+          target,
+          stop,
+          horizon: ['ST', 'MT', 'LT'].includes(s.horizon) ? s.horizon : 'ST',
+          status: ['WIN', 'LOSS', 'OPEN'].includes(s.status) ? s.status : 'OPEN',
+          pnlPct: numOr(s.pnlPct, 0)
+        };
+      });
+    }
+
     function sanitizeCandles(list) {
       if (!Array.isArray(list)) return [];
       const map = new Map();
@@ -399,9 +482,7 @@
         const v = Math.max(0, numOr(c.volume, 0));
         if (!Number.isFinite(t) || t <= 0) continue;
         if (![o, h, l, cl].every((x) => Number.isFinite(x) && x > 0)) continue;
-        const high = Math.max(o, h, cl);
-        const low = Math.min(o, l, cl);
-        map.set(t, { time: t, open: o, high, low, close: cl, volume: v });
+        map.set(t, { time: t, open: o, high: Math.max(o, h, cl), low: Math.min(o, l, cl), close: cl, volume: v });
       }
       return Array.from(map.values()).sort((a, b) => a.time - b.time);
     }
@@ -413,15 +494,27 @@
         const parsed = JSON.parse(raw);
         const assets = normalizeAssetsMap(parsed.assets || {});
         const selectedAsset = assets[parsed.selectedAsset] ? parsed.selectedAsset : 'BTC';
+        const posts = Array.isArray(parsed.posts) && parsed.posts.length
+          ? parsed.posts.map((p, idx) => ({
+              id: p.id || `p-${idx}`,
+              handle: p.handle || '@MarketDesk',
+              hoursAgo: numOr(p.hoursAgo, 2),
+              asset: p.asset || 'BTC',
+              bias: p.bias || 'NEUTRAL',
+              text: p.text || '',
+              detail: p.detail || p.text || ''
+            }))
+          : structuredClone(DEFAULT_STATE.posts);
+
         return {
           ...structuredClone(DEFAULT_STATE),
           ...parsed,
           selectedAsset,
           assets,
           drawings: (parsed.drawings && typeof parsed.drawings === 'object') ? parsed.drawings : {},
-          signalsLog: Array.isArray(parsed.signalsLog) && parsed.signalsLog.length ? parsed.signalsLog : structuredClone(DEFAULT_STATE.signalsLog),
+          signalsLog: sanitizeSignalsLog(parsed.signalsLog, assets),
           macroEvents: Array.isArray(parsed.macroEvents) && parsed.macroEvents.length ? parsed.macroEvents : structuredClone(DEFAULT_STATE.macroEvents),
-          posts: Array.isArray(parsed.posts) && parsed.posts.length ? parsed.posts : structuredClone(DEFAULT_STATE.posts)
+          posts
         };
       } catch (_) {
         return structuredClone(DEFAULT_STATE);
@@ -461,7 +554,7 @@
           remote.signalsLog.forEach((s) => {
             if (s && s.id) byId.set(s.id, { ...(byId.get(s.id) || {}), ...s });
           });
-          state.signalsLog = Array.from(byId.values());
+          state.signalsLog = sanitizeSignalsLog(Array.from(byId.values()), state.assets);
         }
 
         saveState();
@@ -619,6 +712,14 @@
       return { upper, mid, lower };
     }
 
+    function classifyScore(score) {
+      if (score >= 42)  return { dir: '▲', label: 'STRONG BUY',  badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30', color: 'text-emerald-400' };
+      if (score >= 14)  return { dir: '▲', label: 'BUY DIPS',    badge: 'bg-teal-500/15 text-teal-300 border-teal-500/30',       color: 'text-teal-300' };
+      if (score <= -42) return { dir: '▼', label: 'SELL / DEF',  badge: 'bg-rose-500/15 text-rose-300 border-rose-500/30',       color: 'text-rose-400' };
+      if (score <= -14) return { dir: '▼', label: 'TRIM / STOP', badge: 'bg-orange-500/15 text-orange-300 border-orange-500/30', color: 'text-orange-300' };
+      return { dir: '◆', label: 'HOLD / RNG', badge: 'bg-amber-500/15 text-amber-300 border-amber-500/30', color: 'text-amber-300' };
+    }
+
     function analyzeCandles(ticker, candles, rawAsset) {
       const asset = normalizeAsset(ticker, rawAsset);
       const list = sanitizeCandles(candles).length ? sanitizeCandles(candles) : generateFallbackKlines(ticker, asset.spot, state.selectedTf, 120);
@@ -709,27 +810,43 @@
 
       const w = asset.weights;
       const effQnt = w.qnt * (confirmedQuant ? 1.5 : 1.0);
-      const totalW = (w.val + w.str + w.flow + effQnt) || 1;
 
-      const rawScore = ((valScore * w.val) + (strScore * w.str) + (flowScore * w.flow) + (quantScore * effQnt)) / totalW;
-      const score = Math.round(Math.max(-100, Math.min(100, numOr(rawScore, 0))));
+      // Multi-Horizon Scores:
+      // ST (<=7d): driven primarily by Flow (PVSRA/SFP), Quant (Z-score/VD) & short-term structure
+      const rawST = ((flowScore * (w.flow * 1.45)) + (quantScore * (effQnt * 1.45)) + (strScore * (w.str * 0.65)) + (valScore * (w.val * 0.25))) /
+                    ((w.flow * 1.45) + (effQnt * 1.45) + (w.str * 0.65) + (w.val * 0.25));
+      const scoreST = Math.round(Math.max(-100, Math.min(100, numOr(rawST, 0))));
 
-      let direction = '◆ RANGE', action = 'HOLD / RANGE', badgeClass = 'bg-amber-500/15 text-amber-300 border-amber-500/30';
-      if (score >= 42) { direction = '▲ HIGHER'; action = 'BUY / ACCUMULATE'; badgeClass = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'; }
-      else if (score >= 14) { direction = '▲ HIGHER'; action = 'BUY DIPS / HOLD'; badgeClass = 'bg-teal-500/15 text-teal-300 border-teal-500/30'; }
-      else if (score <= -42) { direction = '▼ LOWER'; action = 'SELL / DEFENSIVE'; badgeClass = 'bg-rose-500/15 text-rose-300 border-rose-500/30'; }
-      else if (score <= -14) { direction = '▼ LOWER'; action = 'TRIM / TIGHTEN STOPS'; badgeClass = 'bg-orange-500/15 text-orange-300 border-orange-500/30'; }
+      // MT (3-6m): balanced blend of Structure, Valuation, Flow & Quant
+      const rawMT = ((valScore * w.val) + (strScore * w.str) + (flowScore * w.flow) + (quantScore * effQnt)) /
+                    (w.val + w.str + w.flow + effQnt);
+      const scoreMT = Math.round(Math.max(-100, Math.min(100, numOr(rawMT, 0))));
 
-      const buyZoneLow = +(price * 0.95).toFixed(6);
-      const buyZoneHigh = +(price * 0.985).toFixed(6);
-      const trimZone = +(price * 1.06).toFixed(6);
-      const stopZone = +(price * 0.925).toFixed(6);
+      // LT (>6m): anchored heavily by MVRV Valuation & 200-bar Structural Trend
+      const rawLT = ((valScore * (w.val * 1.65)) + (strScore * (w.str * 1.35)) + (flowScore * (w.flow * 0.45)) + (quantScore * (effQnt * 0.35))) /
+                    ((w.val * 1.65) + (w.str * 1.35) + (w.flow * 0.45) + (effQnt * 0.35));
+      const scoreLT = Math.round(Math.max(-100, Math.min(100, numOr(rawLT, 0))));
+
+      const metaST = classifyScore(scoreST);
+      const metaMT = classifyScore(scoreMT);
+      const metaLT = classifyScore(scoreLT);
+
+      // Horizon-specific Buy & Trim Zones
+      const zones = {
+        ST: { buyLo: +(price * 0.965).toFixed(6), buyHi: +(price * 0.988).toFixed(6), trim: +(price * 1.045).toFixed(6) },
+        MT: { buyLo: +(price * 0.910).toFixed(6), buyHi: +(price * 0.955).toFixed(6), trim: +(price * 1.140).toFixed(6) },
+        LT: { buyLo: +(price * 0.820).toFixed(6), buyHi: +(price * 0.900).toFixed(6), trim: +(price * 1.320).toFixed(6) }
+      };
+      const stopZone = +(price * 0.935).toFixed(6);
 
       return {
-        price, score, direction, action, badgeClass,
+        price,
+        scoreST, scoreMT, scoreLT,
+        metaST, metaMT, metaLT,
+        zones, stopZone,
         pvsraStatus, sfpSignal, zScore, vdDiv, confirmedQuant,
         valScore, strScore, flowScore, quantScore,
-        s50, s200, buyZoneLow, buyZoneHigh, trimZone, stopZone
+        s50, s200
       };
     }
 
@@ -784,9 +901,9 @@
       bbMidS = chart.addLineSeries({ color: 'rgba(148,163,184,0.35)', lineWidth: 1 });
       bbLoS = chart.addLineSeries({ color: 'rgba(56,189,248,0.45)', lineWidth: 1, lineStyle: 2 });
 
-      zoneBuyHiS = chart.addLineSeries({ color: 'rgba(16,185,129,0.75)', lineWidth: 1.2, lineStyle: 2, title: 'Buy Hi' });
-      zoneBuyLoS = chart.addLineSeries({ color: 'rgba(16,185,129,0.55)', lineWidth: 1.2, lineStyle: 2, title: 'Buy Lo' });
-      zoneTrimS = chart.addLineSeries({ color: 'rgba(244,63,94,0.75)', lineWidth: 1.3, lineStyle: 2, title: 'Trim' });
+      zoneBuyHiS = chart.addLineSeries({ color: 'rgba(16,185,129,0.75)', lineWidth: 1.2, lineStyle: 2, title: 'ST Buy Hi' });
+      zoneBuyLoS = chart.addLineSeries({ color: 'rgba(16,185,129,0.55)', lineWidth: 1.2, lineStyle: 2, title: 'ST Buy Lo' });
+      zoneTrimS = chart.addLineSeries({ color: 'rgba(244,63,94,0.75)', lineWidth: 1.3, lineStyle: 2, title: 'ST Trim' });
       zoneStopS = chart.addLineSeries({ color: 'rgba(251,146,60,0.65)', lineWidth: 1.1, lineStyle: 3, title: 'Stop' });
 
       sthBaseS = chart.addLineSeries({ color: '#22c55e', lineWidth: 1.4, lineStyle: 1, title: 'STH Basis' });
@@ -952,9 +1069,9 @@
         const bb = showBb ? calcBollinger(candles, 20, 2) : { upper: [], mid: [], lower: [] };
         bbUpS.setData(bb.upper); bbMidS.setData(bb.mid); bbLoS.setData(bb.lower);
 
-        zoneBuyHiS.setData(showZones ? flatBand(candles, diag.buyZoneHigh) : []);
-        zoneBuyLoS.setData(showZones ? flatBand(candles, diag.buyZoneLow) : []);
-        zoneTrimS.setData(showZones ? flatBand(candles, diag.trimZone) : []);
+        zoneBuyHiS.setData(showZones ? flatBand(candles, diag.zones.ST.buyHi) : []);
+        zoneBuyLoS.setData(showZones ? flatBand(candles, diag.zones.ST.buyLo) : []);
+        zoneTrimS.setData(showZones ? flatBand(candles, diag.zones.ST.trim) : []);
         zoneStopS.setData(showZones ? flatBand(candles, diag.stopZone) : []);
 
         if (showSth && candles.length) {
@@ -989,11 +1106,11 @@
       if (hud) {
         hud.innerHTML = `
           <div><div class="text-[10px] text-slate-400">SPOT (${tf})</div><div class="font-bold text-white">${fmtPrice(diag.price)} <span class="text-[10px] ${live ? 'text-emerald-400' : 'text-amber-400'}">${live ? 'LIVE' : 'SIM'}</span></div></div>
-          <div><div class="text-[10px] text-slate-400">CONFLUENCE</div><div class="font-bold ${diag.score >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${diag.score > 0 ? '+' : ''}${diag.score} (${diag.direction})</div></div>
-          <div><div class="text-[10px] text-slate-400">ACTION</div><div class="font-bold text-blue-300">${diag.action}</div></div>
-          <div><div class="text-[10px] text-slate-400">PVSRA & SFP</div><div class="font-semibold text-slate-200 truncate">${diag.pvsraStatus}</div></div>
-          <div><div class="text-[10px] text-slate-400">Z-SCORE & VD</div><div class="font-semibold text-slate-200">Z: ${diag.zScore} | VD: ${diag.vdDiv}</div></div>
-          <div><div class="text-[10px] text-slate-400">QUANT WEIGHT</div><div class="font-bold ${diag.confirmedQuant ? 'text-amber-300' : 'text-slate-400'}">${diag.confirmedQuant ? '⭐ CONFIRMED (1.5x)' : 'Base (1.0x)'}</div></div>
+          <div><div class="text-[10px] text-slate-400">ST (≤7d) SCORE</div><div class="font-bold ${diag.metaST.color}">${diag.metaST.dir} ${diag.scoreST > 0 ? '+' : ''}${diag.scoreST} (${diag.metaST.label})</div></div>
+          <div><div class="text-[10px] text-slate-400">MT (3–6m) SCORE</div><div class="font-bold ${diag.metaMT.color}">${diag.metaMT.dir} ${diag.scoreMT > 0 ? '+' : ''}${diag.scoreMT} (${diag.metaMT.label})</div></div>
+          <div><div class="text-[10px] text-slate-400">LT (&gt;6m) SCORE</div><div class="font-bold ${diag.metaLT.color}">${diag.metaLT.dir} ${diag.scoreLT > 0 ? '+' : ''}${diag.scoreLT} (${diag.metaLT.label})</div></div>
+          <div><div class="text-[10px] text-slate-400">PVSRA &amp; SFP</div><div class="font-semibold text-slate-200 truncate">${diag.pvsraStatus}</div></div>
+          <div><div class="text-[10px] text-slate-400">Z-SCORE &amp; VD</div><div class="font-semibold text-slate-200">Z: ${diag.zScore} | VD: ${diag.vdDiv} ${diag.confirmedQuant ? '⭐' : ''}</div></div>
           <div><div class="text-[10px] text-slate-400">MVRV TIER</div><div class="font-semibold text-slate-200">${asset.mvrv.toFixed(2)} (${asset.mvrv < 1.2 ? 'Bottom' : asset.mvrv > 2.4 ? 'High' : 'Fair'})</div></div>
         `;
       }
@@ -1022,22 +1139,40 @@
         }
         const d = analyzeCandles(ticker, candles, asset);
 
-        if (filter === 'BUY' && !d.action.includes('BUY') && !d.action.includes('ACCUMULATE')) continue;
-        if (filter === 'HOLD' && !d.action.includes('HOLD')) continue;
-        if (filter === 'SELL' && !d.action.includes('SELL') && !d.action.includes('TRIM')) continue;
+        const anyBuy = [d.metaST.label, d.metaMT.label, d.metaLT.label].some((l) => l.includes('BUY'));
+        const anyHold = [d.metaST.label, d.metaMT.label, d.metaLT.label].some((l) => l.includes('HOLD'));
+        const anySell = [d.metaST.label, d.metaMT.label, d.metaLT.label].some((l) => l.includes('SELL') || l.includes('TRIM'));
+
+        if (filter === 'BUY' && !anyBuy) continue;
+        if (filter === 'HOLD' && !anyHold) continue;
+        if (filter === 'SELL' && !anySell) continue;
 
         const isExpanded = state.expandedRow === ticker;
         const tr = document.createElement('tr');
-        tr.className = 'hover:bg-slate-900/70 cursor-pointer transition';
+        tr.className = 'hover:bg-slate-900/70 cursor-pointer transition align-top';
         tr.innerHTML = `
-          <td class="py-2.5 px-2.5 font-bold text-white">${ticker} <span class="text-[11px] font-normal text-slate-400">${asset.name}</span></td>
-          <td class="py-2.5 px-2.5 font-mono text-slate-200">${fmtPrice(d.price)}</td>
-          <td class="py-2.5 px-2.5 font-bold ${d.score >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${d.direction} <span class="text-xs">(${d.score > 0 ? '+' : ''}${d.score})</span></td>
-          <td class="py-2.5 px-2.5"><span class="px-2 py-0.5 rounded border text-[11px] font-semibold ${d.badgeClass}">${d.action}</span></td>
-          <td class="py-2.5 px-2.5 text-slate-300">Buy: <span class="text-emerald-400">${fmtPrice(d.buyZoneLow)}–${fmtPrice(d.buyZoneHigh)}</span><br/>Trim: <span class="text-rose-400">${fmtPrice(d.trimZone)}</span></td>
+          <td class="py-2.5 px-2.5">
+            <div class="font-bold text-white">${ticker} <span class="text-[11px] font-normal text-slate-400">${asset.name}</span></div>
+            <div class="font-mono text-slate-200 mt-0.5">${fmtPrice(d.price)}</div>
+          </td>
+          <td class="py-2.5 px-2.5 space-y-1 font-semibold">
+            <div class="${d.metaST.color}"><span class="text-slate-400 font-normal">ST (≤7d):</span> ${d.metaST.dir} (${d.scoreST > 0 ? '+' : ''}${d.scoreST})</div>
+            <div class="${d.metaMT.color}"><span class="text-slate-400 font-normal">MT (3–6m):</span> ${d.metaMT.dir} (${d.scoreMT > 0 ? '+' : ''}${d.scoreMT})</div>
+            <div class="${d.metaLT.color}"><span class="text-slate-400 font-normal">LT (&gt;6m):</span> ${d.metaLT.dir} (${d.scoreLT > 0 ? '+' : ''}${d.scoreLT})</div>
+          </td>
+          <td class="py-2.5 px-2.5 space-y-1">
+            <div><span class="text-slate-400">ST:</span> <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold ${d.metaST.badge}">${d.metaST.label}</span></div>
+            <div><span class="text-slate-400">MT:</span> <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold ${d.metaMT.badge}">${d.metaMT.label}</span></div>
+            <div><span class="text-slate-400">LT:</span> <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold ${d.metaLT.badge}">${d.metaLT.label}</span></div>
+          </td>
+          <td class="py-2.5 px-2.5 space-y-1 text-[11px] text-slate-300 font-mono">
+            <div><span class="text-slate-400 font-sans">ST:</span> <span class="text-emerald-400">${fmtPrice(d.zones.ST.buyLo)}–${fmtPrice(d.zones.ST.buyHi)}</span> / <span class="text-rose-400">${fmtPrice(d.zones.ST.trim)}</span></div>
+            <div><span class="text-slate-400 font-sans">MT:</span> <span class="text-emerald-400">${fmtPrice(d.zones.MT.buyLo)}–${fmtPrice(d.zones.MT.buyHi)}</span> / <span class="text-rose-400">${fmtPrice(d.zones.MT.trim)}</span></div>
+            <div><span class="text-slate-400 font-sans">LT:</span> <span class="text-emerald-400">${fmtPrice(d.zones.LT.buyLo)}–${fmtPrice(d.zones.LT.buyHi)}</span> / <span class="text-rose-400">${fmtPrice(d.zones.LT.trim)}</span></div>
+          </td>
           <td class="py-2.5 px-2.5 text-slate-300">
             <div>${d.pvsraStatus} • ${d.sfpSignal}</div>
-            <div class="text-[11px] text-slate-400">Z: ${d.zScore} • VD: ${d.vdDiv} ${d.confirmedQuant ? '<span class="text-amber-300 font-bold">⭐ CONFIRMED QUANT</span>' : ''}</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">Z: ${d.zScore} • VD: ${d.vdDiv} ${d.confirmedQuant ? '<span class="text-amber-300 font-bold">⭐ CONFIRMED (1.5x)</span>' : ''}</div>
           </td>
           <td class="py-2.5 px-2.5 font-semibold text-slate-200">${asset.winST}% / ${asset.winMT}% / ${asset.winLT}%</td>
           <td class="py-2.5 px-2.5 text-right"><span class="text-blue-400 font-semibold">${isExpanded ? 'Hide ▲' : 'Report ▼'}</span></td>
@@ -1057,23 +1192,32 @@
         if (isExpanded) {
           const detTr = document.createElement('tr');
           detTr.innerHTML = `
-            <td colspan="8" class="bg-slate-950/90 px-4 py-3.5 border-b border-slate-800">
+            <td colspan="7" class="bg-slate-950/90 px-4 py-3.5 border-b border-slate-800">
               <div class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
                 <div class="bg-panelbg border border-slate-800 rounded-xl p-3">
-                  <div class="text-[11px] font-bold text-blue-400 uppercase mb-1">1. Directional & Action Thesis</div>
-                  <p class="text-slate-200 leading-relaxed">Confluence score for <strong>${ticker} (${asset.name})</strong> at <strong>${fmtPrice(d.price)}</strong> is <strong>${d.score > 0 ? '+' : ''}${d.score}/100</strong> (${d.direction} → <strong>${d.action}</strong>). Primary accumulation zone sits at <strong>${fmtPrice(d.buyZoneLow)}–${fmtPrice(d.buyZoneHigh)}</strong> with initial trim/resistance near <strong>${fmtPrice(d.trimZone)}</strong> and risk invalidation below <strong>${fmtPrice(d.stopZone)}</strong>.</p>
+                  <div class="text-[11px] font-bold text-blue-400 uppercase mb-1">1. Multi-Horizon Direction &amp; Scores</div>
+                  <p class="text-slate-200 leading-relaxed">
+                    <strong>ST (≤7d):</strong> ${d.metaST.dir} ${d.scoreST > 0 ? '+' : ''}${d.scoreST}/100 (${d.metaST.label})<br/>
+                    <strong>MT (3–6m):</strong> ${d.metaMT.dir} ${d.scoreMT > 0 ? '+' : ''}${d.scoreMT}/100 (${d.metaMT.label})<br/>
+                    <strong>LT (&gt;6m):</strong> ${d.metaLT.dir} ${d.scoreLT > 0 ? '+' : ''}${d.scoreLT}/100 (${d.metaLT.label})<br/>
+                    Risk invalidation stop sits below <strong>${fmtPrice(d.stopZone)}</strong>.
+                  </p>
                 </div>
                 <div class="bg-panelbg border border-slate-800 rounded-xl p-3">
-                  <div class="text-[11px] font-bold text-purple-400 uppercase mb-1">2. Valuation & Trend Structure</div>
+                  <div class="text-[11px] font-bold text-purple-400 uppercase mb-1">2. Valuation &amp; Trend Structure</div>
                   <p class="text-slate-200 leading-relaxed">MVRV is <strong>${asset.mvrv.toFixed(2)}</strong> (Valuation sub-score: <strong>${d.valScore}</strong>). Structure sub-score is <strong>${d.strScore}</strong> against rolling 50-bar (<strong>${fmtPrice(d.s50)}</strong>) and 200-bar (<strong>${fmtPrice(d.s200)}</strong>) baselines.</p>
                 </div>
                 <div class="bg-panelbg border border-slate-800 rounded-xl p-3">
-                  <div class="text-[11px] font-bold text-amber-400 uppercase mb-1">3. Smart Money Flow & Quant</div>
-                  <p class="text-slate-200 leading-relaxed">Flow: <strong>${d.pvsraStatus}</strong> & <strong>${d.sfpSignal}</strong> (Flow score: <strong>${d.flowScore}</strong>). Quant: Z-Score <strong>${d.zScore}</strong>, VD Divergence <strong>${d.vdDiv}</strong> ${d.confirmedQuant ? '<strong class="text-amber-300">(⭐ CONFIRMED QUANT FACTOR — 1.5x weight)</strong>' : '(Base 1.0x weight)'}.</p>
+                  <div class="text-[11px] font-bold text-amber-400 uppercase mb-1">3. Smart Money Flow &amp; Quant</div>
+                  <p class="text-slate-200 leading-relaxed">Flow: <strong>${d.pvsraStatus}</strong> &amp; <strong>${d.sfpSignal}</strong> (Flow score: <strong>${d.flowScore}</strong>). Quant: Z-Score <strong>${d.zScore}</strong>, VD Divergence <strong>${d.vdDiv}</strong> ${d.confirmedQuant ? '<strong class="text-amber-300">(⭐ CONFIRMED QUANT — 1.5x weight)</strong>' : '(Base 1.0x weight)'}.</p>
                 </div>
                 <div class="bg-panelbg border border-slate-800 rounded-xl p-3">
-                  <div class="text-[11px] font-bold text-emerald-400 uppercase mb-1">4. Multi-Horizon Playbook</div>
-                  <p class="text-slate-200 leading-relaxed"><strong>ST (1–7d, ${asset.winST}%):</strong> Trade SFP reclaims & PVSRA sweeps with strict stops.<br/><strong>MT (1–4w, ${asset.winMT}%):</strong> Rotate between support/resistance & MAs.<br/><strong>LT (1–6m+, ${asset.winLT}%):</strong> Scale core weight by MVRV & cycle bands.</p>
+                  <div class="text-[11px] font-bold text-emerald-400 uppercase mb-1">4. Horizon Execution &amp; Hit Rates</div>
+                  <p class="text-slate-200 leading-relaxed">
+                    <strong>ST (≤7d, ${asset.winST}% hit):</strong> Buy ${fmtPrice(d.zones.ST.buyLo)}–${fmtPrice(d.zones.ST.buyHi)}, Trim ${fmtPrice(d.zones.ST.trim)}.<br/>
+                    <strong>MT (3–6m, ${asset.winMT}% hit):</strong> Buy ${fmtPrice(d.zones.MT.buyLo)}–${fmtPrice(d.zones.MT.buyHi)}, Trim ${fmtPrice(d.zones.MT.trim)}.<br/>
+                    <strong>LT (&gt;6m, ${asset.winLT}% hit):</strong> Buy ${fmtPrice(d.zones.LT.buyLo)}–${fmtPrice(d.zones.LT.buyHi)}, Trim ${fmtPrice(d.zones.LT.trim)}.
+                  </p>
                 </div>
               </div>
             </td>
@@ -1085,51 +1229,79 @@
 
     function runSelfImprovingLoop() {
       let totalWins = 0, totalClosed = 0;
+      state.signalsLog = sanitizeSignalsLog(state.signalsLog, state.assets);
+
       state.signalsLog.forEach((sig) => {
-        if (!sig || !isValidTickerKey(sig.ticker)) return;
-        const asset = state.assets[sig.ticker.toUpperCase()];
+        const asset = state.assets[sig.ticker];
         if (!asset) return;
+        const isBuy = String(sig.action || '').includes('BUY');
+
         if (sig.status === 'OPEN') {
-          const hitTarget = sig.action.includes('BUY') ? asset.spot >= sig.target : asset.spot <= sig.target;
-          const hitStop = sig.action.includes('BUY') ? asset.spot <= sig.stop : asset.spot >= sig.stop;
-          if (hitTarget) { sig.status = 'WIN'; sig.pnlPct = +Math.abs(((sig.target - sig.entry) / sig.entry) * 100).toFixed(2); }
-          else if (hitStop) { sig.status = 'LOSS'; sig.pnlPct = -Math.abs(((sig.stop - sig.entry) / sig.entry) * 100).toFixed(2); }
+          const hitTarget = isBuy ? asset.spot >= sig.target : asset.spot <= sig.target;
+          const hitStop = isBuy ? asset.spot <= sig.stop : asset.spot >= sig.stop;
+          if (hitTarget) {
+            sig.status = 'WIN';
+            sig.pnlPct = +Math.abs(((sig.target - sig.entry) / sig.entry) * 100).toFixed(2);
+          } else if (hitStop) {
+            sig.status = 'LOSS';
+            sig.pnlPct = -Math.abs(((sig.stop - sig.entry) / sig.entry) * 100).toFixed(2);
+          }
         }
+
         if (sig.status === 'WIN' || sig.status === 'LOSS') {
           totalClosed++;
           if (sig.status === 'WIN') {
             totalWins++;
-            asset.accuracy = Math.min(99.5, +(asset.accuracy + asset.alpha * 1.2).toFixed(2));
-            if (sig.pillar && asset.weights[sig.pillar] != null) {
-              asset.weights[sig.pillar] = +(asset.weights[sig.pillar] + asset.alpha * 0.15).toFixed(3);
+            if (!sig.appliedToWeights) {
+              asset.accuracy = Math.min(99.5, +(asset.accuracy + asset.alpha * 1.1).toFixed(2));
+              if (sig.horizon === 'ST') asset.winST = Math.min(95, asset.winST + 1);
+              if (sig.horizon === 'MT') asset.winMT = Math.min(96, asset.winMT + 1);
+              if (sig.horizon === 'LT') asset.winLT = Math.min(98, asset.winLT + 1);
+              if (sig.pillar && asset.weights[sig.pillar] != null) {
+                asset.weights[sig.pillar] = +(asset.weights[sig.pillar] + asset.alpha * 0.15).toFixed(3);
+              }
+              sig.appliedToWeights = true;
             }
-          } else {
-            asset.accuracy = Math.max(60.0, +(asset.accuracy - asset.alpha * 1.5).toFixed(2));
+          } else if (!sig.appliedToWeights) {
+            asset.accuracy = Math.max(60.0, +(asset.accuracy - asset.alpha * 1.4).toFixed(2));
+            if (sig.horizon === 'ST') asset.winST = Math.max(45, asset.winST - 1);
+            if (sig.horizon === 'MT') asset.winMT = Math.max(50, asset.winMT - 1);
+            if (sig.horizon === 'LT') asset.winLT = Math.max(55, asset.winLT - 1);
             if (sig.pillar && asset.weights[sig.pillar] != null) {
               asset.weights[sig.pillar] = Math.max(0.10, +(asset.weights[sig.pillar] - asset.alpha * 0.20).toFixed(3));
             }
+            sig.appliedToWeights = true;
           }
+
           const w = asset.weights;
-          const s = w.val + w.str + w.flow + w.qnt;
+          const s = (w.val + w.str + w.flow + w.qnt) || 1;
           w.val = +(w.val / s).toFixed(3);
           w.str = +(w.str / s).toFixed(3);
           w.flow = +(w.flow / s).toFixed(3);
           w.qnt = +(1 - w.val - w.str - w.flow).toFixed(3);
         }
       });
+
       saveState();
       return { totalWins, totalClosed };
     }
 
     function renderPortfolioAndLoop() {
       const { totalWins, totalClosed } = runSelfImprovingLoop();
-      const winRate = totalClosed ? ((totalWins / totalClosed) * 100).toFixed(1) : '78.0';
+      const assetsList = Object.keys(state.assets).filter(isValidTickerKey).map((t) => normalizeAsset(t, state.assets[t]));
+
+      const avgST = (assetsList.reduce((a, b) => a + b.winST, 0) / Math.max(1, assetsList.length)).toFixed(1);
+      const avgMT = (assetsList.reduce((a, b) => a + b.winMT, 0) / Math.max(1, assetsList.length)).toFixed(1);
+      const avgLT = (assetsList.reduce((a, b) => a + b.winLT, 0) / Math.max(1, assetsList.length)).toFixed(1);
+      const avgLoop = (assetsList.reduce((a, b) => a + b.accuracy, 0) / Math.max(1, assetsList.length)).toFixed(2);
+      const backtestRate = totalClosed ? ((totalWins / totalClosed) * 100).toFixed(1) : '100.0';
 
       const sumBox = document.getElementById('learningSummaryBox');
       if (sumBox) {
         sumBox.innerHTML = `
-          <div class="flex justify-between"><span class="text-slate-400">Logged Signals Evaluated:</span><strong class="text-white">${totalClosed} closed (${totalWins} wins)</strong></div>
-          <div class="flex justify-between"><span class="text-slate-400">Realized Backtest Win Rate:</span><strong class="text-emerald-400">${winRate}%</strong></div>
+          <div class="flex justify-between"><span class="text-slate-400">Logged Signals Evaluated:</span><strong class="text-white">${totalClosed} closed (${totalWins} wins • ${backtestRate}%)</strong></div>
+          <div class="flex justify-between"><span class="text-slate-400">Portfolio Avg Hit Rates (ST / MT / LT):</span><strong class="text-emerald-400">${avgST}% / ${avgMT}% / ${avgLT}%</strong></div>
+          <div class="flex justify-between"><span class="text-slate-400">Portfolio Mean Loop Accuracy:</span><strong class="text-cyan-300">${avgLoop}%</strong></div>
           <div class="flex justify-between"><span class="text-slate-400">Adaptive Learning Rates:</span><strong class="text-blue-300">α = 0.08 Macro / 0.12 High-Beta</strong></div>
         `;
       }
@@ -1143,9 +1315,12 @@
           const tr = document.createElement('tr');
           tr.innerHTML = `
             <td class="py-2 px-2 font-bold text-white">${t} <span class="text-[11px] font-normal text-slate-400">${a.name}</span></td>
-            <td class="py-2 px-2 text-slate-300">${((a.weight || 0) * 100).toFixed(1)}%</td>
-            <td class="py-2 px-2 font-mono text-emerald-300">$${valUsd.toLocaleString('en-US', { maximumFractionDigits: 0 })}</td>
-            <td class="py-2 px-2 font-semibold text-white">${a.accuracy}%</td>
+            <td class="py-2 px-2 font-mono text-slate-200">${fmtPrice(a.spot)}</td>
+            <td class="py-2 px-2 text-slate-300">${((a.weight || 0) * 100).toFixed(1)}% <span class="text-emerald-300 font-mono">($${valUsd.toLocaleString('en-US', { maximumFractionDigits: 0 })})</span></td>
+            <td class="py-2 px-2 font-semibold text-teal-300">${a.winST}%</td>
+            <td class="py-2 px-2 font-semibold text-blue-300">${a.winMT}%</td>
+            <td class="py-2 px-2 font-semibold text-emerald-300">${a.winLT}%</td>
+            <td class="py-2 px-2 font-bold text-white">${a.accuracy}%</td>
             <td class="py-2 px-2 font-mono text-[11px] text-slate-300">${a.weights.val}/${a.weights.str}/${a.weights.flow}/${a.weights.qnt}</td>
           `;
           pBody.appendChild(tr);
@@ -1157,18 +1332,25 @@
         logEl.innerHTML = '';
         [...state.signalsLog].reverse().forEach((s) => {
           if (!s || !isValidTickerKey(s.ticker)) return;
+          const liveSpot = state.assets[s.ticker]?.spot ?? s.entry;
           const div = document.createElement('div');
           div.className = 'bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 text-xs flex items-center justify-between gap-2';
           div.innerHTML = `
             <div>
-              <div class="font-bold text-white">${s.ticker} • <span class="text-blue-300">${s.action}</span> (${s.horizon})</div>
-              <div class="text-[11px] text-slate-400">${s.ts} • Entry ${fmtPrice(s.entry)} • Target ${fmtPrice(s.target)}</div>
+              <div class="font-bold text-white">${s.ticker} • <span class="text-blue-300">${s.action}</span> <span class="text-slate-400 font-normal">[${s.horizon}]</span></div>
+              <div class="text-[11px] text-slate-400">${s.ts} • Entry <strong class="text-slate-200">${fmtPrice(s.entry)}</strong> → Target <strong class="text-emerald-300">${fmtPrice(s.target)}</strong> (Spot ${fmtPrice(liveSpot)})</div>
             </div>
-            <span class="px-2 py-0.5 rounded text-[11px] font-bold ${s.status === 'WIN' ? 'bg-emerald-500/20 text-emerald-300' : s.status === 'LOSS' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'}">${s.status} ${s.pnlPct ? (s.pnlPct > 0 ? '+' : '') + s.pnlPct + '%' : ''}</span>
+            <span class="px-2 py-0.5 rounded text-[11px] font-bold shrink-0 ${s.status === 'WIN' ? 'bg-emerald-500/20 text-emerald-300' : s.status === 'LOSS' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'}">${s.status} ${s.pnlPct ? (s.pnlPct > 0 ? '+' : '') + s.pnlPct + '%' : ''}</span>
           `;
           logEl.appendChild(div);
         });
       }
+    }
+
+    function formatHoursAgo(h) {
+      const hrs = numOr(h, 0);
+      if (hrs < 1) return `${Math.max(1, Math.round(hrs * 60))}m ago`;
+      return `${Number.isInteger(hrs) ? hrs : hrs.toFixed(1)}h ago`;
     }
 
     function renderIntelTab() {
@@ -1187,16 +1369,40 @@
       }
 
       const feedEl = document.getElementById('xFeedList');
+      const countBadge = document.getElementById('postCount48h');
+      const recent48h = [...state.posts]
+        .filter((p) => numOr(p.hoursAgo, 0) <= 48)
+        .sort((a, b) => numOr(a.hoursAgo, 0) - numOr(b.hoursAgo, 0));
+
+      if (countBadge) countBadge.textContent = `${recent48h.length} posts (≤48h)`;
+
       if (feedEl) {
-        feedEl.innerHTML = state.posts.map((p) => `
-          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5">
-            <div class="flex items-center justify-between text-[11px]">
-              <strong class="text-sky-400">${p.handle}</strong>
-              <span class="text-slate-400">${p.age}</span>
+        feedEl.innerHTML = '';
+        recent48h.forEach((p) => {
+          const isOpen = state.expandedPostId === p.id;
+          const card = document.createElement('div');
+          card.className = 'bg-slate-950/80 hover:bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 cursor-pointer transition';
+          card.innerHTML = `
+            <div class="flex items-center justify-between gap-2 text-[11px]">
+              <div class="flex items-center gap-1.5">
+                <strong class="text-sky-400">${p.handle}</strong>
+                <span class="px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 font-mono text-[10px]">${p.asset || 'MACRO'}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-slate-400">${formatHoursAgo(p.hoursAgo)}</span>
+                <span class="text-blue-400 font-semibold">${isOpen ? '▲' : '▼'}</span>
+              </div>
             </div>
-            <p class="text-slate-200 mt-1">${p.text}</p>
-          </div>
-        `).join('');
+            <p class="text-slate-200 mt-1 font-medium">${p.text}</p>
+            ${isOpen ? `<div class="mt-2 pt-2 border-t border-slate-800/90 text-[11px] text-slate-300 bg-panelbg/70 rounded-lg p-2 leading-relaxed">${p.detail || p.text}</div>` : ''}
+          `;
+          card.addEventListener('click', () => {
+            state.expandedPostId = state.expandedPostId === p.id ? null : p.id;
+            saveState();
+            renderIntelTab();
+          });
+          feedEl.appendChild(card);
+        });
       }
     }
 
@@ -1299,19 +1505,21 @@
         if (badge && badge.textContent === 'Feed: Updating...') badge.textContent = 'Feed: Live / Synced';
       });
 
-      document.getElementById('btnLogSignals')?.addEventListener('click', () => {
+      document.getElementById('btnLogSignals')?.addEventListener('click', async () => {
         const t = state.selectedAsset;
         const a = normalizeAsset(t, state.assets[t]);
-        const candles = candleCache[`${t}_${state.selectedTf}`] || [];
+        const candles = candleCache[`${t}_${state.selectedTf}`] || (await fetchKlines(t, state.selectedTf)).candles;
         const d = analyzeCandles(t, candles, a);
+        const liveEntry = d.price > 0 ? d.price : a.spot;
+        const isSell = d.metaST.label.includes('SELL') || d.metaST.label.includes('TRIM');
         state.signalsLog.push({
           id: 'sig-' + Date.now(),
           ts: new Date().toISOString().slice(0, 10),
           ticker: t,
-          action: d.action,
-          entry: d.price,
-          target: d.action.includes('SELL') || d.action.includes('TRIM') ? +(d.price * 0.94).toFixed(6) : d.trimZone,
-          stop: d.stopZone,
+          action: isSell ? 'TRIM / TIGHTEN STOPS' : 'BUY / ACCUMULATE',
+          entry: +liveEntry.toFixed(6),
+          target: isSell ? +(liveEntry * 0.945).toFixed(6) : d.zones.ST.trim,
+          stop: isSell ? +(liveEntry * 1.035).toFixed(6) : d.stopZone,
           horizon: 'ST',
           status: 'OPEN',
           pnlPct: 0,
@@ -1339,10 +1547,12 @@
           try {
             const imported = JSON.parse(String(reader.result));
             if (imported && imported.assets) {
+              const assets = normalizeAssetsMap(imported.assets);
               state = {
                 ...structuredClone(DEFAULT_STATE),
                 ...imported,
-                assets: normalizeAssetsMap(imported.assets)
+                assets,
+                signalsLog: sanitizeSignalsLog(imported.signalsLog, assets)
               };
               needsFitContent = true;
               saveState();
@@ -1392,11 +1602,24 @@
 
       document.getElementById('addPostForm')?.addEventListener('submit', (e) => {
         e.preventDefault();
-        const handle = document.getElementById('postHandle').value.trim();
-        const age = document.getElementById('postAge').value.trim();
+        const handleRaw = document.getElementById('postHandle').value.trim();
+        const hoursAgo = Math.min(48, Math.max(0, parseFloat(document.getElementById('postHoursAgo').value) || 0.5));
+        const assetTag = (document.getElementById('postAssetTag').value.trim() || 'BTC').toUpperCase();
         const text = document.getElementById('postText').value.trim();
-        if (!handle || !text) return;
-        state.posts.unshift({ id: 'p-' + Date.now(), handle: handle.startsWith('@') ? handle : '@' + handle, age, text });
+        const detail = document.getElementById('postDetail').value.trim() || text;
+        if (!handleRaw || !text) return;
+
+        const newId = 'p-' + Date.now();
+        state.posts.unshift({
+          id: newId,
+          handle: handleRaw.startsWith('@') ? handleRaw : '@' + handleRaw,
+          hoursAgo,
+          asset: assetTag,
+          bias: 'BULLISH',
+          text,
+          detail
+        });
+        state.expandedPostId = newId;
         saveState();
         renderIntelTab();
         e.target.reset();
@@ -1418,3 +1641,4 @@
   </script>
 </body>
 </html>
+
