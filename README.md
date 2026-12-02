@@ -1,8 +1,16 @@
-# Crypto Intelligence Dashboard v6
+# Crypto Intelligence Dashboard v6.1
 
 A personal crypto dashboard (installable web app) on GitHub Pages, with an hourly **server loop** on GitHub Actions. It works the same on iPad and iPhone, keeps running when Binance is unavailable, and keeps testing and improving its own recommendations.
 
 > Model output from public market data. This is not financial advice.
+
+## Fixed in v6.1
+
+- **Taps work again.** In v6 every tap inside the page was treated as "switch view", so coins, the short/medium/long switch and *Show advanced analysis* did nothing, and the chart (which is in the coin view) never appeared.
+- **No more silent empty page.** A red box at the top now shows any error in plain words. If the uploaded files don't match (e.g. one file missing or still cached), it names the file.
+- **Clearer status line:** if a coin can't be loaded, the reason is shown instead of a generic message.
+- Removed a misplaced duplicate of an internal sync function.
+- **127 automated checks**, including real tap tests that would have caught the v6 bug.
 
 ## What's new in v6
 
@@ -56,7 +64,7 @@ markets.js        exchange data with fallbacks
 engine.js         scoring, G indicator, walk-forward, action matrix + loop, learning, advice, alerts, sync, X feed data
 ui.js             views, matrix chart, analyst reports, chart crosshair, X feed tab, settings
 run.py            server loop: analysis, X feed, alerts, health log
-tests/            engine_test.js – 121 automated checks
+tests/            engine_test.js – 127 automated checks
 setup/workflows/  loop.yml + test.yml (installed by the dashboard button)
 server/           optional own server outside the US
 data/             written by the server loop – never upload or edit
@@ -64,7 +72,7 @@ data/             written by the server loop – never upload or edit
 
 ## Tests
 
-`node tests/engine_test.js` (Node 20+) runs **121 checks** before every hourly cycle and on every code change. They include:
+`node tests/engine_test.js` (Node 20+) runs **127 checks** before every hourly cycle and on every code change. They include:
 - the matrix has no look-ahead, is backtested on unseen data, never rates random data as high quality, adopts a better grid and rejects noise, and uses hysteresis
 - the reports, the simple views and the crosshair price readout
 - the X feed: 48-hour window, per-person view, script injection blocked

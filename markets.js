@@ -1,4 +1,4 @@
-/* Crypto Intelligence Dashboard - markets.js (v6.0)
+/* Crypto Intelligence Dashboard - markets.js (v6.1)
  * Exchange data layer with automatic fallbacks. Every adapter returns data in Binance's format, so engine.js
  * works the same whichever exchange answers.
  *
@@ -344,3 +344,4 @@ function mkSummary(base) {
   const sp = u.spot || 'binance', dk = ['funding', 'oi', 'ls', 'premium'].map(k => u[k]).filter(Boolean), dv = [...new Set(dk)];
   return `prices from ${MK_NAME[sp] || sp}` + (dv.length ? ` · derivatives from ${dv.map(x => MK_NAME[x] || x).join(' + ')}` : ' · no derivatives data');
 }
+const CID_MARKETS_VER='6.1';

@@ -1,11 +1,13 @@
-/* Crypto Intelligence Dashboard - engine.js (v5.0)
+/* Crypto Intelligence Dashboard - engine.js (v6.1)
  * Models, data and learning. No rendering: everything here also runs headless on the server (run.py).
  *   Data        Binance spot/futures fetch + caching, free on-chain/market context, liquidation & trade streams
  *   Scoring     analyze(): ST/MT/LT composite (W matrix; tflow = merged taker-flow factor), confidence, zones
  *   G indicator gInd/gBack (fixed split), gWalk (rolling walk-forward), gTrack (live signals + scoring)
  *   Learning    feedback/ltTrack/advLog/posTrack/ofLog (live scoring), fLearn (champion/challenger weights),
  *               pupCal/calAdj (probability calibration), featOK (cross-asset feature check)
- *   Advice      recs, advCompute, posAct, pfUpdate/pfReplay (paper portfolio)
+ *   Advice      recs, advCompute, posAct, pfUpdate/pfReplay (paper portfolio follows the action matrix)
+ *   Matrix      mxCore (backtestable trend/momentum per horizon), mxPoint (live), mxBacktest, mxRefresh/mxTune (loop)
+ *   X feed      xfLoad/xfPosts/xfRefresh (data/xfeed.json written by the server loop)
  *   Detectors   patDetect (wedges/triangles/flags), sfpScan (failed auctions), ofSig/ofCall (order flow)
  *   Data        sp()/fu() ask Binance first, then the fallback exchanges in markets.js (loaded before this file)
  *   Sync        syncNow/syEnable/syJoin: encrypted settings in data/sync.json; syInbox: device history to the server
@@ -725,6 +727,11 @@ async function gRun(a,now,x){
     BM.set(L.t,+RAW.BTC.t.lastPrice)
   }
   const I=gInd(D,BM),key=D[D.length-2].t+'|'+(BM?1:0);
+  try{
+    MXC[a.s]={key,core:mxCore(D,{ST:ser(I,'ST',1,0),MT:ser(I,'MT',1,0)}),t:I.t,c:I.c,atr:I.atr}
+  }catch(e){
+    console.error(e)
+  }
   if(!BT[a.s]||BT[a.s].key!==key)BT[a.s]={key,res:gBack(I)};
   const WC=ST_.wf||(ST_.wf={});
   if(!WC[a.s]||WC[a.s].key!==key||WC[a.s].ver!==WFV)WC[a.s]={key,ver:WFV,res:await gWalk(I)};
@@ -889,13 +896,20 @@ function fLearn(){
 }
 let HHIST=null;
 function hExp(){
+  const mxh=(()=>{
+    try{
+      return mxHealth()
+    }catch(e){
+      return null
+    }
+  })();
   const wf={};
   for(const s in BT){
     const w=BT[s].wf;
     if(w)wf[s]={ST:w.ST?w.ST.score:null,MT:w.MT?w.MT.score:null,sST:w.ST?w.ST.sig:null,sMT:w.MT?w.MT.sig:null}
   }
   const cs=calibStats(),pf=ST_.pf,sA=pf&&pfStats(pf.curve,'A',pf.init),sH=pf&&pfStats(pf.curve,'H',pf.init),F=ST_.fl||{};
-  return{wf,brier:cs?cs.brier:null,nCal:cs?cs.n:0,fl:F.hz||null,pfA:sA?sA.ret:null,pfH:sH?sH.ret:null,pfDays:sA?sA.days:null}
+  return{wf,brier:cs?cs.brier:null,nCal:cs?cs.n:0,fl:F.hz||null,pfA:sA?sA.ret:null,pfH:sH?sH.ret:null,pfDays:sA?sA.days:null,mx:mxh}
 }
 // ===== phone alerts =====
 const ALC={zone:'Zone entries (support / resistance)',g:'G indicator BUY / SELL',adv:'Advisor changes',pos:'Your positions',pat:'Chart patterns',sfp:'SFP failed auctions',health:'Model health warnings'},altOn=c=>!CFG.alt||CFG.alt[c]!==0;
@@ -2000,7 +2014,6 @@ function advLog(a,x,now){
   }
   const ad=advCompute(a,x),last=[...A_.log].reverse().find(r=>r.s===a.s);
   if(!last||now-last.t>6048e5||((last.inv!==ad.inv.act||last.trd!==ad.trd.act)&&now-last.t>864e5)){
-    if(last&&(last.inv!==ad.inv.act||last.trd!==ad.trd.act))notify(`${a.s} advice changed. Investment: ${last.inv} → ${ad.inv.act}. Trading: ${last.trd} → ${ad.trd.act}. Risk: ${ad.rl}.`,'adv');
     A_.log.push({s:a.s,t:now,p:x.p,atrp:x.atrp,inv:ad.inv.act,trd:ad.trd.act,dLT:ad.dL,dMT:ad.dM,cL:ad.cL.v,cM:ad.cM.v,rk:ad.rk})
   }
   A_.log=A_.log.slice(-400);
@@ -2184,6 +2197,7 @@ function pfTargetsG(sig){
   b.forEach(s=>tw[s]=Math.min(.3,1/b.length));
   return tw
 }
+const MXE2={BREAKOUT:.9,BUY:.7,HOLD:.25,TRIM:-.1,SELL:-.6};
 function pfSig(){
   const o={};
   for(const a of A){
@@ -2191,10 +2205,16 @@ function pfSig(){
     const x=analyze(a,RAW[a.s],'1d',(ST_.bias||{})[a.s]||0);
     x.a=a;
     const d=advCompute(a,x),g=GX[a.s],gm=g&&g.MT?g.MT.s:0;
-    let c=cl_(.6*x.s.MT+.4*x.s.LT+gm*.1*(.5+gRel(a.s,'MT')),-1,1);
+    let c=cl_(.6*x.s.MT+.4*x.s.LT+gm*.1*(.5+gRel(a.s,'MT')),-1,1),inv=d.inv.act,trd=d.trd.act;
     if(d.dM<0&&d.dL<=0)c=Math.min(c,0);
     if(d.dL<0)c=Math.min(c,.15);
-    o[a.s]={c,cap:pfCap(x.atrp),p:x.p,inv:d.inv.act,trd:d.trd.act,gm,rl:d.rl}
+    const mx=MX[a.s];
+    if(mx&&mx.MT&&mx.LT){
+      c=cl_(.6*MXE2[mx.MT.a]+.4*MXE2[mx.LT.a],-1,1);
+      inv=MXREC[mx.LT.a];
+      trd=MXREC[mx.MT.a]
+    }
+    o[a.s]={c,cap:pfCap(x.atrp),p:x.p,inv,trd,gm,rl:d.rl}
   }
   return o
 }
@@ -2282,7 +2302,7 @@ async function pfReplay(days){
   const S={};
   for(const a of as){
     const D=RAW[a.s].k1.map(k=>({...k})),I=gInd(D,a.s==='BTC'?null:BM),bt=(BT[a.s]&&BT[a.s].res)||gBack(I);
-    S[a.s]={D,I,g1:ser(I,'ST',bt.ST.v,bt.ST.fs),g2:ser(I,'MT',bt.MT.v,bt.MT.fs),th2:bt.MT.th,mp:new Map(D.map((k,i)=>[k.t,i]))};
+    S[a.s]={D,I,g1:ser(I,'ST',bt.ST.v,bt.ST.fs),g2:ser(I,'MT',bt.MT.v,bt.MT.fs),th2:bt.MT.th,mp:new Map(D.map((k,i)=>[k.t,i])),mx:mxCore(D,{ST:ser(I,'ST',1,0),MT:ser(I,'MT',1,0)})};
     await new Promise(r=>setTimeout(r,0))
   }
   const ref=as.reduce((m,a)=>S[a.s].D.length>S[m.s].D.length?a:m,as[0]),dates=S[ref.s].D.map(k=>k.t),end=dates.length-2,st=Math.max(0,end-days),init=CFG.pfInit||10000,Pf={init,start:dates[st],S:{A:pfNew(init),G:pfNew(init),H:pfNew(init)},curve:[],lastReb:0,peak:{A:init,G:init},replay:true};
@@ -2292,7 +2312,8 @@ async function pfReplay(days){
     for(const a of as){
       const o=S[a.s],ix=o.mp.get(t);
       if(ix==null||ix<200||ix+1>=o.D.length)continue;
-      const c=o.I.c[ix],m2=wmaAt(o.I.c,ix,200),trend=m2?th((c/m2-1)*3):0,atrp=o.I.atr[ix]/c,g1=o.g1[ix]||0,g2=o.g2[ix]||0,cv=cl_(.5*g2+.3*g1+.2*trend,-1,1);
+      const c=o.I.c[ix],m2=wmaAt(o.I.c,ix,200),trend=m2?th((c/m2-1)*3):0,atrp=o.I.atr[ix]/c,g1=o.g1[ix]||0,g2=o.g2[ix]||0,mxm=o.mx.MT,mxl=o.mx.LT;
+      const cv=mxm.x[ix]!=null&&mxl.x[ix]!=null?cl_(.6*MXE2[mxCls(mxm.x[ix],mxm.y[ix],(MXB.th||{}).MT)]+.4*MXE2[mxCls(mxl.x[ix],mxl.y[ix],(MXB.th||{}).LT)],-1,1):cl_(.5*g2+.3*g1+.2*trend,-1,1);
       sig[a.s]={c:cv,cap:pfCap(atrp),gm:g2>o.th2?1:0};
       if(cv>=.12){
         const cl=o.D.slice(Math.max(0,ix-60),ix+1).map(k=>k.c);
@@ -2705,6 +2726,7 @@ function cidExport(){
     assets[a.s]={p:x.p,chg:x.chg,score:{ST:+x.s.ST.toFixed(3),MT:+x.s.MT.toFixed(3),LT:+x.s.LT.toFixed(3)},pUp:x.pUp,G:g?{ST:gb('ST'),MT:gb('MT')}:null,live:{ST:liveQ(a.s,'ST'),MT:liveQ(a.s,'MT'),LT:ltQ(a.s)},advice:ad?{inv:ad.inv.act,trd:ad.trd.act,risk:ad.rl}:null,S1:x.sup[0]?x.sup[0].v:null,R1:x.res[0]?x.res[0].v:null};
     const last=v=>Array.isArray(v)&&v.length?v[v.length-1]:null,oi=last(R.oi),tk=last(R.tk);
     assets[a.s].src=x.src;
+    if(MX[a.s])assets[a.s].mx=mxExport()[a.s];
     assets[a.s].via=mkSummary(a.s);
     snap[a.s]={p:x.p,fr:x.fl==null?null:x.fl/100,oi:oi?+oi.sumOpenInterestValue:null,tl:x.topr,gl:x.gr,tk:tk?+tk.buySellRatio:null,pm:x.prem,imb:+x.imb.toFixed(4)}
   }
@@ -2716,7 +2738,7 @@ function cidExport(){
 // key derived from your passphrase via PBKDF2-SHA256, 250 000 rounds). Each setting carries its own timestamp, so
 // the newest change wins per setting. Learning history comes from the server loop (data/state.json), and a device
 // can hand its own history to the server once (data/inbox/), so every device ends up showing the same data.
-const SY_KEYS=['list','pos','events','fib','pfInit','alt','nt','ntl','lay','gk','gh'];
+const SY_KEYS=['list','pos','events','fib','pfInit','alt','nt','ntl','lay','gk','gh','xf'];
 const SY={st:'off',err:'',t:0,busy:false,from:'',applied:null,last:[]};
 let SY_SNAP=null,SYT=0;
 const syCrypto=()=>{
@@ -2816,21 +2838,6 @@ function syMerge(B){
   const newer=SY_KEYS.some(k=>CFG[k]!==undefined&&(CFG.ts[k]||0)>(rts[k]||0));
   if(ap.length){
     if(ap.includes('list'))A=(CFG.list||DEF).map(mk);
-    // Server mode: merge device histories handed in through data/inbox/ (run.py passes them as window.__CID_INBOX).
-function syInboxApply(){
-  const L=(typeof window!=='undefined'&&Array.isArray(window.__CID_INBOX))?window.__CID_INBOX:[];
-  let n=0;
-  L.forEach(b=>{
-    try{
-      if(b&&b.st){
-        ST_=mergeState(ST_,b.st);
-        n++
-      }
-    }catch(e){
-    }
-  });
-  return n
-}
 SY_SNAP=sySnap();
     try{
       localStorage.setItem('cid_cfg',JSON.stringify(CFG))
@@ -3000,3 +3007,353 @@ function syInboxApply(){
   return n
 }
 SY_SNAP=sySnap();
+
+// ===== action matrix: every coin placed on trend (x) and momentum / breakout (y), per horizon =====
+// Core coordinates come only from daily candles (moving averages, ranges, breakouts, momentum, taker flow, the G
+// indicator with default settings), so they can be backtested over the full history without look-ahead. Live
+// positions add derivatives, on-chain and context inputs (at most 30-35% of each axis). The grid thresholds are
+// chosen on history before the last 12 months, tested on the last 12 months, and re-tuned on live results
+// (champion vs challenger) once enough calls have been checked.
+const MXH={ST:{H:5,gap:3,log:864e5,lab:'Short term',per:'1–7 days',trail:[5,3,2,1],close:'daily close'},MT:{H:20,gap:7,log:2592e5,lab:'Medium term',per:'1–4 weeks',trail:[20,15,10,5],close:'daily close'},LT:{H:90,gap:21,log:6048e5,lab:'Long term',per:'1–6 months',trail:[90,63,42,21],close:'weekly close'}};
+const MXA=['BREAKOUT','BUY','HOLD','TRIM','SELL'];
+const MXE={BREAKOUT:1,BUY:.75,HOLD:.25,TRIM:-.35,SELL:-1};
+const MXCOL={BREAKOUT:'#6c9cff',BUY:'#3fb6a8',HOLD:'#8e9bb3',TRIM:'#e8b04a',SELL:'#e5677a'};
+const MXREC={BREAKOUT:'Accumulate (breakout)',BUY:'Accumulate',HOLD:'Hold',TRIM:'Trim',SELL:'Sell'};
+const MXG=[.1,.15,.2,.25,.3,.35,.4],MXT0={tx:.2,ty:.25};
+const MXS={
+  ST:{x:[['sE',.45],['votes',.35],['dp20',.2]],y:[['m7',.4],['f7',.25],['gS',.35]],ya:[['b20',.25]]},
+  MT:{x:[['votes',.55],['dp55',.25],['gM',.2]],y:[['m30',.55],['f30',.25],['gS',.2]],ya:[['b55',.3]]},
+  LT:{x:[['votes',.5],['slope',.35],['ext',.15]],y:[['m90',.7],['f30',.3]],ya:[['b90',.3]]}
+};
+const MXX={ST:{x:['val','vw','ctx'],y:['fund','oi','book','top','crowd','basis','lev','sfp4','sfph','pat4']},MT:{x:['val','avw','ctx','chain','q200','mvrv'],y:['fund','oi','top','crowd','lev','sfp1','sfp4','pat1','pat4']},LT:{x:['q200','mvrv','chain','ctx'],y:[]}};
+const MXC={},XD={};
+let MX={},MXB={key:'',th:{},res:{}};
+const wavg=L=>{
+  let s=0,w=0;
+  for(const[v,k]of L){
+    if(v==null||!isFinite(v))continue;
+    s+=v*k;
+    w+=k
+  }
+  return w?s/w:null
+};
+function mxCls(x,y,t){
+  t=t||MXT0;
+  if(x>t.tx)return y>t.ty?'BREAKOUT':'BUY';
+  if(x<-t.tx)return y<-t.ty?'SELL':y>t.ty?'HOLD':'TRIM';
+  return y>t.ty?'BREAKOUT':y<-t.ty?'TRIM':'HOLD'
+}
+// Hysteresis: keep the previous action while the point sits within 0.05 of a boundary (no flip-flopping alerts).
+function mxClsH(x,y,t,prev){
+  const a=mxCls(x,y,t);
+  if(!prev||a===prev)return a;
+  const w=mxCls(x,y,{tx:t.tx+.05,ty:t.ty+.05}),n=mxCls(x,y,{tx:Math.max(.02,t.tx-.05),ty:Math.max(.02,t.ty-.05)});
+  return prev===w||prev===n?prev:a
+}
+function mxCore(D,G){
+  const n=D.length,c=D.map(k=>k.c),h=D.map(k=>k.h),l=D.map(k=>k.l),dl=D.map(k=>2*k.tb-k.v);
+  const tk=D.some(k=>Math.abs(2*k.tb-k.v)>1e-9*Math.max(1,k.v));
+  const tr=c.map((v,i)=>i?Math.max(h[i]-l[i],Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1])):h[i]-l[i]),atr=em(tr,1/14),e20=em(c,2/21);
+  const Pd=[0],Pv=[0];
+  for(let i=0;i<n;i++){
+    Pd.push(Pd[i]+dl[i]);
+    Pv.push(Pv[i]+D[i].v)
+  }
+  const fl=(i,w)=>{
+    const vv=Pv[i+1]-Pv[i+1-w];
+    return vv?(Pd[i+1]-Pd[i+1-w])/vv:0
+  };
+  const dp=(i,w)=>{
+    let H=-1e18,L=1e18;
+    for(let j=i-w+1;j<=i;j++){
+      H=Math.max(H,h[j]);
+      L=Math.min(L,l[j])
+    }
+    return H>L?(c[i]-L)/(H-L):.5
+  };
+  const brk=(w,dec)=>{
+    const o=new Array(n).fill(0);
+    let pv=0;
+    for(let i=w;i<n;i++){
+      let H=-1e18,L=1e18;
+      for(let j=i-w;j<i;j++){
+        H=Math.max(H,h[j]);
+        L=Math.min(L,l[j])
+      }
+      const raw=c[i]>H?1:c[i]<L?-1:0;
+      pv=raw!==0?raw:pv*dec;
+      o[i]=pv
+    }
+    return o
+  };
+  const b20=brk(20,.85),b55=brk(55,.9),b90=brk(90,.94),out={tk};
+  for(const hz of['ST','MT','LT'])out[hz]={x:new Array(n).fill(null),y:new Array(n).fill(null)};
+  const feats=i=>{
+    const a=atr[i]/c[i]||1e-9,w50=wmaAt(c,i,50),w100=wmaAt(c,i,100),w200=wmaAt(c,i,200),w200p=wmaAt(c,i-20,200),ext=c[i]/w200-1;
+    return{sE:th((c[i]-e20[i])/(atr[i]*1.5||1e-9)),votes:([c[i]>w50,c[i]>w100,c[i]>w200,w50>w100,w100>w200].filter(Boolean).length/5)*2-1,dp20:2*dp(i,20)-1,dp55:2*dp(i,55)-1,
+      m7:th((c[i]/c[i-7]-1)/(a*2.6)),m30:th((c[i]/c[i-30]-1)/(a*Math.sqrt(30)*1.2)),m90:th((c[i]/c[i-90]-1)/(a*Math.sqrt(90)*1.2)),
+      f7:tk?th(fl(i,7)*8):null,f30:tk?th(fl(i,30)*6):null,gS:G&&G.ST?G.ST[i]:null,gM:G&&G.MT?G.MT[i]:null,
+      slope:th((w200/w200p-1)*20),ext:-cl_((ext-.6)/.8,0,1),b20:b20[i],b55:b55[i],b90:b90[i]}
+  };
+  for(let i=220;i<n;i++){
+    const F=feats(i);
+    for(const hz of['ST','MT','LT']){
+      const S=MXS[hz],x=wavg(S.x.map(([k,w])=>[F[k],w])),y=wavg(S.y.map(([k,w])=>[F[k],w]));
+      out[hz].x[i]=x==null?null:cl_(x,-1,1);
+      out[hz].y[i]=y==null?null:cl_(y+sum(S.ya.map(([k,w])=>w*(F[k]||0))),-1,1)
+    }
+  }
+  out.F=n>=221?feats(n-1):null;
+  return out
+}
+function mxExtra(x,hz,ax){
+  const w=W[hz],ks=MXX[hz][ax],L=[];
+  let wa=0,wt=0;
+  for(const k of ks){
+    const ww=w[k]||.05,v=x.comp[k];
+    wt+=ww;
+    if(v==null||!isFinite(v))continue;
+    L.push({k,v,w:ww});
+    wa+=ww
+  }
+  return{v:wavg(L.map(q=>[q.v,q.w]))||0,cov:wt?wa/wt:0,L}
+}
+function mxTh(hz){
+  const T=ST_.mx&&ST_.mx.tune&&ST_.mx.tune[hz];
+  return T&&T.adopt&&T.th?T.th:(MXB.th&&MXB.th[hz])||MXT0
+}
+const mxThSrc=hz=>{
+  const T=ST_.mx&&ST_.mx.tune&&ST_.mx.tune[hz];
+  return T&&T.adopt?'learned from live results':MXB.th&&MXB.th[hz]?'chosen by backtest':'default'
+};
+function mxPoint(a,x,hz,prev){
+  const M=MXC[a.s],n=M?M.c.length:0,ok=M&&M.core[hz].x[n-1]!=null;
+  const cx=ok?M.core[hz].x[n-1]:cl_(x.comp.trend==null?0:x.comp.trend,-1,1),cy=ok?M.core[hz].y[n-1]:cl_(x.comp.mom||0,-1,1);
+  const ex=mxExtra(x,hz,'x'),ey=mxExtra(x,hz,'y'),bx=.3*ex.cov,by=.35*ey.cov;
+  const px=cl_((1-bx)*cx+bx*ex.v,-1,1),py=cl_((1-by)*cy+by*ey.v,-1,1),t=mxTh(hz);
+  return{x:px,y:py,a:mxClsH(px,py,t,prev),cx,cy,ex,ey,core:!!ok,F:ok?M.core.F:null,th:t}
+}
+const mxHit=(a,nm)=>a==='HOLD'?(Math.abs(nm)<.8?1:0):(MXE[a]>0?(nm>.1?1:0):(nm<-.1?1:0));
+const mxQ=(a,nm)=>a==='HOLD'?Math.round(100*Math.exp(-nm*nm/1.2)):Math.round(50+50*th(Math.sign(MXE[a])*nm*1.2));
+function mxEvents(M,hz,from,to){
+  const{H,gap}=MXH[hz],n=M.c.length,o=[];
+  for(let i=220;i+H<=n-2;i+=gap){
+    const x=M.core[hz].x[i],y=M.core[hz].y[i];
+    if(x==null||y==null||M.t[i]<from||M.t[i]>to)continue;
+    const ret=M.c[i+H]/M.c[i]-1,atrp=M.atr[i]/M.c[i];
+    o.push({i,t:M.t[i],x,y,ret,nm:ret/(atrp*Math.sqrt(H)*1.2)})
+  }
+  return o
+}
+function mxEval(E,t){
+  const e=[],y=[],by={};
+  let q=0;
+  for(const r of E){
+    const a=mxCls(r.x,r.y,t),b=by[a]||(by[a]={n:0,h:0,r:0,q:0});
+    e.push(MXE[a]);
+    y.push(r.nm);
+    b.n++;
+    b.h+=mxHit(a,r.nm);
+    b.r+=r.ret;
+    b.q+=mxQ(a,r.nm);
+    q+=mxQ(a,r.nm)
+  }
+  for(const k in by){
+    by[k].hit=by[k].h/by[k].n;
+    by[k].avg=by[k].r/by[k].n;
+    by[k].q=by[k].q/by[k].n
+  }
+  const up=E.filter((r,i)=>e[i]>.5),dn=E.filter((r,i)=>e[i]<0);
+  return{n:E.length,ic:pear(e,y),q:E.length?q/E.length:null,by,
+    upHit:up.length?mean(up.map(r=>r.nm>.1?1:0)):null,dnHit:dn.length?mean(dn.map(r=>r.nm<-.1?1:0)):null}
+}
+const mxScoreOf=R=>!R||R.n<12?null:Math.round(cl_(50+50*th(R.ic*5),0,100));
+// Pooled over all coins: thresholds chosen on history before the last 12 months, scored on the last 12 months.
+function mxBacktest(){
+  const key=Object.keys(MXC).sort().map(s=>s+':'+MXC[s].key).join('|');
+  if(MXB.key===key)return MXB;
+  const res={},th_={};
+  for(const hz of['ST','MT','LT']){
+    const H=MXH[hz].H,IS=[],OS={};
+    for(const s in MXC){
+      const M=MXC[s],tl=M.t[M.t.length-2],cut=tl-365*864e5;
+      IS.push(...mxEvents(M,hz,-Infinity,cut-H*864e5));
+      OS[s]=mxEvents(M,hz,cut,Infinity)
+    }
+    let best=null;
+    for(const tx of MXG)for(const ty of MXG){
+      const r=mxEval(IS,{tx,ty});
+      if(r.n<30)continue;
+      if(!best||r.ic>best.r.ic)best={t:{tx,ty},r}
+    }
+    th_[hz]=best?best.t:MXT0;
+    const all=[].concat(...Object.values(OS)),per={};
+    for(const s in OS)per[s]=mxEval(OS[s],th_[hz]);
+    const R=mxEval(all,th_[hz]);
+    res[hz]={th:th_[hz],is:best?best.r:null,os:R,per,score:mxScoreOf(R),base:mxEval(all,MXT0)}
+  }
+  MXB={key,th:th_,res};
+  return MXB
+}
+// Live loop: every call is checked after its hold period; better thresholds are adopted only if they beat the
+// current ones on the newest 30% of checked calls.
+function mxTune(){
+  const M=ST_.mx;
+  for(const hz of['ST','MT','LT']){
+    const R=M.log.filter(r=>r.hz===hz&&r.q!=null&&r.q>=0&&r.nm!=null).sort((p,q)=>p.t-q.t),n=R.length,cut=Math.floor(n*.7),TR=R.slice(0,cut),TE=R.slice(cut),base=(MXB.th&&MXB.th[hz])||MXT0;
+    const ev=(S,t)=>pear(S.map(r=>MXE[mxCls(r.x,r.y,t)]),S.map(r=>r.nm));
+    const o={n,adopt:false,th:base};
+    if(TR.length>=60&&TE.length>=25){
+      let best=null;
+      for(const tx of MXG)for(const ty of MXG){
+        const ic=ev(TR,{tx,ty});
+        if(!best||ic>best.ic)best={t:{tx,ty},ic}
+      }
+      o.icBase=ev(TE,base);
+      o.icNew=ev(TE,best.t);
+      o.cand=best.t;
+      if(o.icNew>=o.icBase+.02&&o.icNew>0){
+        o.adopt=true;
+        o.th=best.t
+      }
+    }
+    M.tune[hz]=o
+  }
+}
+function mxLive(s,hz,a){
+  const R=((ST_.mx||{}).log||[]).filter(r=>(!s||r.s===s)&&r.hz===hz&&(!a||r.a===a)&&r.q!=null&&r.q>=0);
+  return R.length?{n:R.length,hit:mean(R.map(r=>r.hit)),q:mean(R.map(r=>r.q))}:null
+}
+function mxSince(s,hz,a){
+  const L=((ST_.mx||{}).log||[]).filter(r=>r.s===s&&r.hz===hz).sort((p,q)=>p.t-q.t);
+  let t=null;
+  for(let i=L.length-1;i>=0;i--){
+    if(L[i].a!==a)break;
+    t=L[i].t
+  }
+  return t
+}
+function mxRefresh(now){
+  mxBacktest();
+  const M=ST_.mx||(ST_.mx={log:[],tune:{},last:{}});
+  M.log=M.log||[];
+  M.tune=M.tune||{};
+  M.last=M.last||{};
+  for(const r of M.log){
+    if(r.q!=null)continue;
+    const H=MXH[r.hz].H,age=(now-r.t)/864e5;
+    if(age<H)continue;
+    if(age>H*1.6){
+      r.q=-1;
+      continue
+    }
+    const x=XD[r.s];
+    if(!x)continue;
+    r.ret=+(x.p/r.p-1).toFixed(5);
+    r.nm=+(r.ret/(r.atrp*Math.sqrt(H)*1.2)).toFixed(3);
+    r.q=mxQ(r.a,r.nm);
+    r.hit=mxHit(r.a,r.nm)
+  }
+  mxTune();
+  const out={};
+  for(const a of A){
+    const x=XD[a.s];
+    if(!x)continue;
+    out[a.s]={};
+    for(const hz of['ST','MT','LT']){
+      const k=a.s+hz,prev=M.last[k],P=mxPoint(a,x,hz,prev);
+      out[a.s][hz]=P;
+      const ll=[...M.log].reverse().find(r=>r.s===a.s&&r.hz===hz);
+      if(!ll||now-ll.t>=MXH[hz].log||(ll.a!==P.a&&now-ll.t>=216e5))M.log.push({s:a.s,hz,t:now,p:x.p,x:+P.x.toFixed(3),y:+P.y.toFixed(3),a:P.a,atrp:+x.atrp.toFixed(5),q:null});
+      if(prev&&prev!==P.a&&(hz!=='ST'||P.a==='BREAKOUT'||P.a==='SELL'))notify(`${a.s} ${MXH[hz].lab.toLowerCase()}: ${MXREC[prev]} → ${MXREC[P.a]} (trend ${P.x>=0?'+':''}${P.x.toFixed(2)}, momentum ${P.y>=0?'+':''}${P.y.toFixed(2)}).`,'adv');
+      M.last[k]=P.a
+    }
+  }
+  const cap={ST:900,MT:450,LT:300},keep=[];
+  for(const hz of['ST','MT','LT'])keep.push(...M.log.filter(r=>r.hz===hz).slice(-cap[hz]));
+  M.log=keep.sort((p,q)=>p.t-q.t);
+  MX=out;
+  save();
+  return out
+}
+function mxExport(){
+  const o={};
+  for(const s in MX){
+    o[s]={};
+    for(const hz in MX[s]){
+      const P=MX[s][hz];
+      o[s][hz]={a:P.a,x:+P.x.toFixed(3),y:+P.y.toFixed(3)}
+    }
+  }
+  return o
+}
+function mxHealth(){
+  const o={};
+  for(const hz of['ST','MT','LT']){
+    const r=MXB.res[hz],T=(ST_.mx&&ST_.mx.tune&&ST_.mx.tune[hz])||{},L=mxLive(null,hz);
+    o[hz]={score:r?r.score:null,ic:r&&r.os?+(r.os.ic||0).toFixed(3):null,n:r&&r.os?r.os.n:0,adopt:!!T.adopt,live:L?Math.round(L.q):null,nLive:L?L.n:0}
+  }
+  return o
+}
+
+// ===== X (Twitter) feed: posts of the people you follow here, last 48 hours =====
+// X charges per post read, so the server loop fetches the feed (X_BEARER_TOKEN secret, only new posts since the
+// last run) and publishes data/xfeed.json. Devices read that file; "Refresh now" asks GitHub to run a feed-only cycle.
+const XF={data:null,t:0,err:'',busy:false,msg:''};
+const XFH=s=>String(s||'').trim().replace(/^@/,'').replace(/^https?:\/\/(www\.)?(x|twitter)\.com\//i,'').split(/[/?#\s]/)[0];
+const xfOk=h=>/^[A-Za-z0-9_]{1,15}$/.test(h);
+async function xfLoad(){
+  try{
+    const R=syRepo();
+    let env=null;
+    if(R){
+      const r=await syRead(R,'data/xfeed.json');
+      env=r.env
+    }else{
+      const r=await fetch('data/xfeed.json?t='+Date.now());
+      if(r.ok)env=await r.json()
+    }
+    XF.data=env;
+    XF.t=Date.now();
+    XF.err=''
+  }catch(e){
+    XF.err=String((e&&e.message)||e)
+  }
+  return XF.data
+}
+function xfPosts(handle,hours){
+  const D=XF.data,cut=Date.now()-(hours||48)*36e5,o=[];
+  if(!D||!D.users)return o;
+  for(const h in D.users){
+    if(handle&&h.toLowerCase()!==handle.toLowerCase())continue;
+    const U=D.users[h];
+    for(const p of U.posts||[]){
+      const t=Date.parse(p.t);
+      if(t>=cut)o.push({...p,h,name:U.name||h,ts:t})
+    }
+  }
+  return o.sort((a,b)=>b.ts-a.ts)
+}
+function xfMentions(text){
+  const o=[];
+  for(const a of A){
+    const re=new RegExp('(^|[^A-Za-z0-9])(\\$'+a.s+'|'+a.s+')(?![A-Za-z0-9])',''),rn=a.n&&a.n.length>3&&a.n!==a.s?new RegExp('\\b'+a.n.replace(/[^A-Za-z0-9 ]/g,'')+'\\b','i'):null;
+    if(re.test(text)||(rn&&rn.test(text))||new RegExp('\\$'+a.s+'(?![A-Za-z0-9])','i').test(text))o.push(a.s)
+  }
+  return o
+}
+// Ask GitHub to run the feed-only cycle now (token needs Actions: Read and write), then poll for the new file.
+async function xfRefresh(){
+  const g=CFG.gh||{};
+  if(!g.repo||!g.tok)throw new Error('enter owner/repo and the token under Settings > Sync to server');
+  const d=await fetch(`https://api.github.com/repos/${g.repo}/actions/workflows/loop.yml/dispatches`,{method:'POST',headers:{Authorization:'Bearer '+g.tok,Accept:'application/vnd.github+json'},body:JSON.stringify({ref:g.br||'main',inputs:{feed_only:'true'}})});
+  if(!d.ok)throw new Error('GitHub '+d.status+(d.status===403||d.status===404?' - the token needs "Actions: Read and write" and the v6 workflow must be installed':''));
+  const before=XF.data&&XF.data.updated;
+  for(let i=0;i<16;i++){
+    await new Promise(r=>setTimeout(r,i?15000:20000));
+    await xfLoad();
+    if(XF.data&&XF.data.updated&&XF.data.updated!==before)return true
+  }
+  return false
+}
+const CID_ENGINE_VER='6.1';

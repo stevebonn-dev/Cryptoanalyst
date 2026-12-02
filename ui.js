@@ -1,4 +1,4 @@
-/* Crypto Intelligence Dashboard - ui.js (v6.0)
+/* Crypto Intelligence Dashboard - ui.js (v6.1)
  * Rendering, charts, settings and the app controller. Needs engine.js to be loaded first.
  *   Controller  loadAll (refresh cycle), boot (browser + ?server=1 headless mode), stTick
  *   Views       setView: Decisions (action matrix, analyst summary) · Coin (analyst report, chart with crosshair) ·
@@ -1390,7 +1390,8 @@ async function loadAll_(){
       LASTERR.push(a.s+': '+((e&&e.message)||e))
     }
   }));
-  $('st').textContent=err?`${A.length-err}/${A.length} assets loaded — check your connection or Binance access in your region.`:`Binance Spot USDT · updated ${new Date().toLocaleTimeString()}`;
+  $('st').textContent=err?`${A.length-err}/${A.length} coins loaded · ${LASTERR[0]||'unknown error'}${err>1?' (and '+(err-1)+' more)':''}`:`Market data · updated ${new Date().toLocaleTimeString()}`;
+  if(err===A.length)cidErr('No coin could be loaded: '+(LASTERR[0]||'unknown error')+'. Check the internet connection; if this stays, open Settings and tap Refresh.');
   try{
     await ctxLoad()
   }catch(e10){
@@ -1417,7 +1418,12 @@ async function loadAll_(){
   saveNow();
   if(SVERR)$('st').textContent+=' · '+SVERR;
   if(err<A.length)LASTOK=Date.now();
-  render()
+  try{
+    render()
+  }catch(e){
+    cidErr('Display error: '+((e&&e.message)||e));
+    console.error(e)
+  }
 }
 function render(){
   if(!A.some(a=>a.s===SEL))SEL=A[0].s;
@@ -1915,7 +1921,7 @@ document.addEventListener('click',e=>{
     redraw();
     return
   }
-  const vwb=e.target.closest('[data-view]');
+  const vwb=e.target.closest('nav [data-view]');
   if(vwb){
     e.preventDefault();
     setView(vwb.dataset.view);
@@ -2426,10 +2432,10 @@ function setView(v,quiet){
   }
   const b=document.body;
   if(b){
-    if(b.dataset)b.dataset.view=v;
+    if(b.dataset)b.dataset.page=v;
     if(b.classList)b.classList.toggle('advon',!!CFG.advx)
   }
-  document.querySelectorAll('[data-view]').forEach(e=>e.classList.toggle('on',e.dataset.view===v));
+  document.querySelectorAll('nav [data-view]').forEach(e=>e.classList.toggle('on',e.dataset.view===v));
   if(v==='set'){
     const s=$('set');
     if(s)s.open=true
@@ -2764,3 +2770,19 @@ function xhAt(e,lock){
     redraw()
   }
 }
+
+// ===== visible error banner (so a problem is never just an empty page) =====
+function cidErr(m){
+  if(HEADLESS)return;
+  const b=$('cid-err');
+  if(!b)return;
+  b.style.display='block';
+  const t=String(m).slice(0,400);
+  if(!(b.dataset.last===t)){
+    b.dataset.last=t;
+    const d=document.createElement('div');
+    d.textContent=t;
+    b.appendChild(d)
+  }
+}
+const CID_UI_VER='6.1';
