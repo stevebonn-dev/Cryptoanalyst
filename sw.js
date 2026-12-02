@@ -2,8 +2,8 @@
 // 1) Lets iPad/iPhone home-screen apps show alert notifications (index.html falls back to
 //    registration.showNotification when `new Notification()` is not supported, as on iOS).
 // 2) Caches the app shell so the dashboard opens offline; market data is always fetched live.
-const V = 'cid-v5';
-const SHELL = ['./', 'index.html', 'markets.js?v=5.0', 'engine.js?v=5.0', 'ui.js?v=5.0', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+const V = 'cid-v6';
+const SHELL = ['./', 'index.html', 'markets.js?v=6.0', 'engine.js?v=6.0', 'ui.js?v=6.0', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => null)))));

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Crypto Intelligence Dashboard - server loop (run.py, v5)
+Crypto Intelligence Dashboard - server loop (run.py, v6)
 
 Runs the *same* JavaScript (markets.js + engine.js + ui.js, loaded by index.html) in headless Chromium, so the server and the
 browser can never drift apart (one source of truth for scores, G indicator, walk-forward
@@ -24,6 +24,7 @@ Usage
   python run.py --dry-run       analyse and write files, but send no notifications
   python run.py --test-alert    send one test notification and exit
   python run.py --notify-failure <url>   send "server loop failed" (used by the workflow)
+  python run.py --feed-only     only refresh the X feed (data/xfeed.json), no market analysis
 
 Environment (all optional; set as GitHub repository secrets / variables)
   NTFY_TOPIC, NTFY_SERVER (default https://ntfy.sh), NTFY_TOKEN (for protected topics)
@@ -32,6 +33,8 @@ Environment (all optional; set as GitHub repository secrets / variables)
   DIGEST_TZ        default Europe/Berlin
   DASHBOARD_URL    link opened when you tap a notification (default: GitHub Pages URL of the repo)
   CID_TIMEOUT (420 s), CID_KEEP_DAYS (60), CID_PORT (8765), BROWSER_CHANNEL (e.g. chrome)
+  X_BEARER_TOKEN   X API bearer token (pay-per-use) for the X feed tab; accounts come from config.json "xfeed"
+  X_MAX_POSTS      cap on posts read per run (default 400) to bound the X bill
   CID_SYNC_KEY     your device-sync passphrase, so the server uses your synced coins, positions and alert choices
   CID_SOURCE       where this runs: github | vps | local (set automatically on GitHub; 'vps' on your own server)
   CID_TAKEOVER     set by loop.yml when your own server stopped reporting and GitHub took over
@@ -44,6 +47,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import sys
 import threading
 import time
@@ -263,6 +267,132 @@ def send_notes(notes: list[dict], dry: bool) -> int:
     return count
 
 
+
+# ----------------------------------------------------------------------------- X feed (last 48 hours per account)
+X_API = "https://api.x.com/2"
+X_POST_USD, X_USER_USD = 0.005, 0.010
+HANDLE_OK = re.compile(r"^[A-Za-z0-9_]{1,15}$")
+
+
+def _x_get(url: str, token: str) -> tuple[int, dict]:
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token, "User-Agent": "cid-server-loop/6"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            body = json.loads(e.read().decode("utf-8") or "{}")
+        except Exception:
+            body = {}
+        return e.code, body
+    except Exception as exc:
+        return 0, {"error": str(exc)}
+
+
+def fetch_xfeed(handles: list[str], hours: int = 48) -> dict:
+    """Update data/xfeed.json. Only posts newer than the last run are read (since_id), so the X bill stays small."""
+    path = DATA / "xfeed.json"
+    old = read_json(path, {})
+    users_old = old.get("users") or {}
+    now = dt.datetime.now(dt.timezone.utc)
+    month = now.strftime("%Y-%m")
+    cost = old.get("cost") or {}
+    if cost.get("month") != month:
+        cost = {"month": month, "reads": 0, "users": 0, "month_usd": 0.0}
+    token = os.environ.get("X_BEARER_TOKEN", "").strip()
+    handles = [h for h in dict.fromkeys(h.strip().lstrip("@") for h in handles) if HANDLE_OK.match(h)][:40]
+    out = {"updated": now.isoformat(), "window_h": hours, "users": {}, "cost": cost}
+    if not handles:
+        out["note"] = "no accounts configured"
+        write_json(path, out, pretty=True)
+        return out
+    if not token:
+        out["error"] = "X_BEARER_TOKEN secret is not set"
+        out["users"] = {h: {**users_old.get(h, {}), "error": "waiting for the X_BEARER_TOKEN secret"} for h in handles}
+        write_json(path, out, pretty=True)
+        return out
+    cut = now - dt.timedelta(hours=hours)
+    cap = int(os.environ.get("X_MAX_POSTS", "400"))
+    reads = 0
+    # 1) resolve user ids once (cached in the file)
+    need = [h for h in handles if not (users_old.get(h) or {}).get("id")]
+    ids = {h: (users_old.get(h) or {}).get("id") for h in handles}
+    names = {h: (users_old.get(h) or {}).get("name") for h in handles}
+    errors: dict[str, str] = {}
+    for i in range(0, len(need), 100):
+        batch = need[i:i + 100]
+        st, j = _x_get(f"{X_API}/users/by?usernames={','.join(batch)}&user.fields=name,username", token)
+        if st != 200:
+            for h in batch:
+                errors[h] = f"X API error {st}: {(j.get('title') or j.get('detail') or j.get('error') or '')}"[:160]
+            continue
+        cost["users"] = cost.get("users", 0) + len(j.get("data") or [])
+        found = {u["username"].lower(): u for u in j.get("data") or []}
+        for h in batch:
+            u = found.get(h.lower())
+            if u:
+                ids[h], names[h] = u["id"], u.get("name") or h
+            else:
+                errors[h] = "account not found"
+    # 2) new posts since the last run, inside the 48-hour window
+    for h in handles:
+        prev = users_old.get(h) or {}
+        posts = [p for p in prev.get("posts") or [] if _ts(p.get("t")) >= cut]
+        rec = {"id": ids.get(h), "name": names.get(h) or prev.get("name") or h, "posts": posts}
+        if not ids.get(h):
+            rec["error"] = errors.get(h, "account not found")
+            out["users"][h] = rec
+            continue
+        if reads >= cap:
+            rec["note"] = "post cap reached this run"
+            out["users"][h] = rec
+            continue
+        since = max((p["id"] for p in posts), key=int, default=None)
+        params = {"max_results": "100", "tweet.fields": "created_at,public_metrics", "exclude": "retweets,replies"}
+        if since:
+            params["since_id"] = since
+        else:
+            params["start_time"] = cut.strftime("%Y-%m-%dT%H:%M:%SZ")
+        nxt, got = None, []
+        for _ in range(3):
+            q = dict(params, **({"pagination_token": nxt} if nxt else {}))
+            st, j = _x_get(f"{X_API}/users/{ids[h]}/tweets?" + urllib.parse.urlencode(q), token)
+            if st != 200:
+                rec["error"] = f"X API error {st}: {(j.get('title') or j.get('detail') or j.get('error') or '')}"[:160]
+                break
+            data = j.get("data") or []
+            reads += len(data)
+            for p in data:
+                m = p.get("public_metrics") or {}
+                got.append({"id": p["id"], "t": p.get("created_at"), "text": p.get("text", ""), "likes": m.get("like_count", 0),
+                            "rts": m.get("retweet_count", 0), "replies": m.get("reply_count", 0), "quotes": m.get("quote_count", 0)})
+            nxt = (j.get("meta") or {}).get("next_token")
+            if not nxt or reads >= cap:
+                break
+        seen = {p["id"] for p in posts}
+        posts = [p for p in got if p["id"] not in seen and _ts(p.get("t")) >= cut] + posts
+        rec["posts"] = sorted(posts, key=lambda p: int(p["id"]), reverse=True)[:200]
+        out["users"][h] = rec
+    cost["reads"] = cost.get("reads", 0) + reads
+    cost["month_usd"] = round(cost["reads"] * X_POST_USD + cost.get("users", 0) * X_USER_USD, 2)
+    out["cost"] = cost
+    out["reads_this_run"] = reads
+    write_json(path, out, pretty=True)
+    log(f"X feed: {len(handles)} accounts, {reads} new posts read (~${reads * X_POST_USD:.2f}), ~${cost['month_usd']:.2f} this month")
+    return out
+
+
+def _ts(s) -> dt.datetime:
+    try:
+        return dt.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    except Exception:
+        return dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
+
+
+def xfeed_handles() -> list[str]:
+    cfg = read_json(ROOT / "config.json", {})
+    return [str(h) for h in (cfg.get("xfeed") or []) if isinstance(h, str)]
+
 # ----------------------------------------------------------------------------- device inbox
 INBOX_MAX_BYTES = 3_000_000
 
@@ -378,6 +508,7 @@ def update_health(h: dict) -> tuple[dict, list[dict]]:
         "flST": bool((fl.get("ST") or {}).get("adopt")), "flMT": bool((fl.get("MT") or {}).get("adopt")),
         "pfA": h.get("pfA"), "pfH": h.get("pfH"),
         "assets": {s: {"ST": v.get("ST"), "MT": v.get("MT")} for s, v in wf.items()},
+        "mx": h.get("mx") or {},
     }
     days = [d for d in log_.get("days", []) if d.get("d") != today] + [row]
     log_ = {"days": days[-400:], "updated": dt.datetime.now(dt.timezone.utc).isoformat()}
@@ -389,6 +520,11 @@ def update_health(h: dict) -> tuple[dict, list[dict]]:
     for k, name in (("wfMT", "medium-term"), ("wfST", "short-term")):
         if ref and fin(ref.get(k)) and fin(row[k]) and ref[k] - row[k] >= 10:
             warn.append({"cat": "health", "m": f"Model health: walk-forward quality of the {name} G indicator fell from {ref[k]} to {row[k]} over the last month. Trust its signals less until it recovers."})
+    for k, name in (("ST", "short-term"), ("MT", "medium-term"), ("LT", "long-term")):
+        a_ = ((ref or {}).get("mx") or {}).get(k) or {}
+        b_ = (row.get("mx") or {}).get(k) or {}
+        if fin(a_.get("score")) and fin(b_.get("score")) and a_["score"] - b_["score"] >= 12:
+            warn.append({"cat": "health", "m": f"Model health: the {name} action matrix quality fell from {a_['score']} to {b_['score']} over the last month. Treat its recommendations with more caution until it recovers."})
     if fin(row["brier"]) and (row["nCal"] or 0) >= 30 and row["brier"] > 0.27:
         warn.append({"cat": "health", "m": f"Model health: calibration is weak (Brier {row['brier']:.3f} over {row['nCal']} checked statements; 0.25 is a coin flip). Stated certainties are being pulled toward the real hit rate."})
     if fin(row["pfA"]) and fin(row["pfH"]) and (h.get("pfDays") or 0) >= 60 and row["pfH"] - row["pfA"] > 0.15:
@@ -397,17 +533,20 @@ def update_health(h: dict) -> tuple[dict, list[dict]]:
 
 
 def digest_text(latest: dict, hrow: dict) -> str:
-    sig = lambda g, h: {1: "BUY", -1: "SELL"}.get(((g or {}).get(h) or {}).get("s"), "-")
+    rec = {"BREAKOUT": "Accumulate (breakout)", "BUY": "Accumulate", "HOLD": "Hold", "TRIM": "Trim", "SELL": "Sell"}
     lines = []
     for s, a in (latest.get("assets") or {}).items():
         adv = a.get("advice") or {}
+        mx = a.get("mx") or {}
         p = a.get("p") or 0
-        lines.append(f"{s} {p:,.{2 if p >= 1000 else 4}f} | {adv.get('inv', '-')} / {adv.get('trd', '-')} | "
-                     f"G-ST {sig(a.get('G'), 'ST')} G-MT {sig(a.get('G'), 'MT')} | risk {adv.get('risk', '-')}")
+        hz = " · ".join(f"{k} {rec.get((mx.get(k) or {}).get('a'), '-')}" for k in ("ST", "MT", "LT"))
+        lines.append(f"{s} {p:,.{2 if p >= 1000 else 4}f} | {hz} | risk {adv.get('risk', '-')}")
     pf = ""
     if fin(hrow.get("pfA")) and fin(hrow.get("pfH")):
         pf = f" | advice portfolio {hrow['pfA'] * 100:+.1f}% vs hold {hrow['pfH'] * 100:+.1f}%"
-    model = (f"Model: walk-forward G-ST {hrow.get('wfST', '-')}, G-MT {hrow.get('wfMT', '-')}/100 | "
+    mxq = hrow.get("mx") or {}
+    model = (f"Matrix quality ST/MT/LT: {'/'.join(str((mxq.get(k) or {}).get('score', '-')) for k in ('ST', 'MT', 'LT'))} | "
+             f"G walk-forward ST {hrow.get('wfST', '-')}, MT {hrow.get('wfMT', '-')}/100 | "
              f"weights: {'learned' if hrow.get('flST') or hrow.get('flMT') else 'default'}{pf}")
     return "\n".join(lines + ["", model, "Model output, not financial advice."])
 
@@ -447,12 +586,14 @@ def step_summary(latest: dict, hrow: dict, problems: list[str], n_sent: int) -> 
            + (" · uses your synced settings" if (latest.get("sync") or {}).get("keys") else ""), ""]
     if problems:
         out += ["**Run rejected, previous state kept:**", ""] + [f"- {p}" for p in problems] + [""]
-    out += ["| Asset | Price | ST | MT | LT | G-ST | G-MT | Advice | Data |", "|---|---:|---:|---:|---:|---|---|---|---|"]
+    out += ["| Asset | Price | Short term | Medium term | Long term | G-ST | G-MT | Data |", "|---|---:|---|---|---|---|---|---|"]
     for s, a in (latest.get("assets") or {}).items():
         sc = a.get("score") or {}
         adv = a.get("advice") or {}
-        out.append(f"| {s} | {a.get('p', 0):,.4f} | {sc.get('ST', 0):+.2f} | {sc.get('MT', 0):+.2f} | {sc.get('LT', 0):+.2f} | "
-                   f"{sig(a.get('G'), 'ST')} | {sig(a.get('G'), 'MT')} | {adv.get('inv', '-')} / {adv.get('trd', '-')} | {a.get('via', '')} |")
+        mx = a.get("mx") or {}
+        cell = lambda k: f"{(mx.get(k) or {}).get('a', '-')} ({sc.get(k, 0):+.2f})"
+        out.append(f"| {s} | {a.get('p', 0):,.4f} | {cell('ST')} | {cell('MT')} | {cell('LT')} | "
+                   f"{sig(a.get('G'), 'ST')} | {sig(a.get('G'), 'MT')} | {a.get('via', '')} |")
     if hrow:
         out += ["", f"Walk-forward G-ST **{hrow.get('wfST')}**, G-MT **{hrow.get('wfMT')}** / 100 · "
                     f"Brier {hrow.get('brier') if hrow.get('brier') is None else round(hrow['brier'], 3)} · "
@@ -544,11 +685,20 @@ def main(argv: list[str]) -> int:
                  "Crypto Intelligence - server loop failed")
         return 0
 
+    if "--feed-only" in argv:
+        DATA.mkdir(exist_ok=True)
+        fetch_xfeed(xfeed_handles())
+        return 0
+
     dry = "--dry-run" in argv
     if not (ROOT / "index.html").exists():
         log("index.html not found next to run.py")
         return 2
     DATA.mkdir(exist_ok=True)
+    try:
+        fetch_xfeed(xfeed_handles())
+    except Exception as exc:
+        log(f"X feed skipped: {exc}")
     inbox, inbox_files = read_inbox()
     httpd = start_server()
     res, logs = None, []

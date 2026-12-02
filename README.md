@@ -1,101 +1,75 @@
-# Crypto Intelligence Dashboard v5
+# Crypto Intelligence Dashboard v6
 
-A personal crypto dashboard (installable web app) on GitHub Pages, with an hourly **server loop** on GitHub Actions. The loop keeps testing, scoring and improving the model and sends alerts to your phone. It works on the **iPad and iPhone with the same data**, and keeps running when **Binance is unavailable**.
+A personal crypto dashboard (installable web app) on GitHub Pages, with an hourly **server loop** on GitHub Actions. It works the same on iPad and iPhone, keeps running when Binance is unavailable, and keeps testing and improving its own recommendations.
 
 > Model output from public market data. This is not financial advice.
 
-## What's in the repository
+## What's new in v6
 
-```
-index.html        page layout and styles
-markets.js        exchange data with fallbacks (Binance → Coinbase → OKX → Bybit → Kraken; derivatives → Kraken Futures, Hyperliquid)
-engine.js         scoring, G indicator, walk-forward, learning, advice, alerts, encrypted device sync
-ui.js             panels, charts, settings
-run.py            server loop: runs the dashboard headless every hour, writes data/, sends alerts
-requirements.txt  · sw.js · manifest.json · icons
-tests/            engine_test.js – 95 automated checks
-setup/workflows/  loop.yml + test.yml (the dashboard installs these into .github/workflows/)
-setup/config.example.json
-server/           optional: run the loop on your own machine outside the US
-data/             written by the server loop – never upload or edit it
-```
-
-## Install or update: upload the files, then tap one button
-
-GitHub's web upload refuses hidden folders such as `.github`. So the workflow files ship in `setup/workflows/`, and the dashboard copies them into place for you.
-
-### 1. Upload (Windows PC or iPad)
-1. Unzip `crypto_dashboard_v5.zip` and open the `crypto_dashboard_v5` folder.
-2. Open your repo on github.com → **Add file → Upload files**.
-3. Select **everything inside the folder**: all files plus the `tests`, `setup` and `server` folders.
-   - On Windows, drag them into the browser window.
-   - On iPad, tap *choose your files*. If folders can't be selected, upload the files first, then open each folder on GitHub and upload its files there.
-4. Click **Commit changes**. Existing files are replaced; your `data/` folder and learning history are not touched.
-
-### 2. Token (one time, or extend the existing one)
-github.com → **Settings → Developer settings → Fine-grained tokens** → your token (or *Generate new*):
-- *Only select repositories* → this repo
-- **Contents: Read and write**, **Workflows: Read and write**, **Actions: Read and write**
-- Set an expiry date
-
-### 3. Install the workflows
-Open the dashboard → **Settings → Sync to server (GitHub)**. Enter `owner/repo`, the branch (`main`) and the token, then tap **Install / update server workflows**. The status line reports "loop.yml installed, test.yml installed".
-
-After later updates, tap it again. It only changes files that are different. The hourly run also warns you when `setup/workflows` is newer than the installed copy.
-
-### 4. First run
-**Actions → Server loop → Run workflow.** It takes about 4–6 minutes. Then reload the dashboard: the *Server loop* card shows where the prices and derivatives data came from.
-
-> First-time setup only: **Settings → Pages** → deploy from branch `main`, folder `/(root)`. **Settings → Actions → General → Workflow permissions** → *Read and write*.
-
-## iPad and iPhone with the same data
-
-| What | How it stays the same on every device |
+| | |
 |---|---|
-| Scores, G indicator, walk-forward, learning history, paper portfolio, alert log | Computed by the hourly **server loop** and published in `data/state.json`. Every device loads and merges it. |
-| Coins, **positions**, alert choices, ntfy topic, chart layers, Glassnode key, GitHub repo and token | **Device sync**: stored **encrypted** in `data/sync.json` (AES-256-GCM; key from your passphrase via PBKDF2, 250,000 rounds). The newest change wins, per setting. |
-| History this iPad collected before sync existed | Sent once to the server (`data/inbox/`), merged on the next run, then removed |
+| **Simpler layout** | Five tabs: **Decisions** · **Coin report & chart** · **X feed** · **Model & track record** · **Settings**. The coin tab shows the report, chart, your position and zones; everything else sits behind *Show advanced analysis*. |
+| **Action matrix** | Every coin plotted per horizon (short / medium / long term, switchable). **Trend** runs left to right and **momentum / breakout** runs bottom to top. The grid zones are **Accumulate (breakout)**, **Accumulate**, **Hold**, **Trim** and **Sell**, and a dashed tail shows where each coin came from. Tap a coin to open its report. |
+| **Analyst summary** | Per horizon: which coins to accumulate, hold, trim or sell, with the track record. |
+| **Crypto analyst report** | Per coin and horizon: the recommendation, a confidence %, why (what supports it and what argues against it), what to do (entry zone, confirmation level, invalidation, target), and how well this kind of call worked before (backtest plus live). Downloadable. |
+| **Chart crosshair** | Dotted vertical and horizontal lines follow the cursor. The price at the cursor appears on the right axis and the time at the bottom, plus OHLC and the distance from the current price. On iPad/iPhone, tap to pin it and tap again to clear. |
+| **X feed** | Add X accounts. You see their posts from the last 48 hours, per person or newest first, filterable by coin, with coin mentions highlighted. It refreshes hourly, and *Refresh now* starts a quick feed-only run. |
+| **Self-improving recommendations** | Every recommendation is logged, checked after 5, 20 or 90 days and scored. The grid is chosen by backtest on history, tested on the last 12 months, and re-tuned only when a new grid wins on the newest live results. The paper portfolio now follows these recommendations too. |
 
-**Set up**
-1. **iPad** (the device with your settings): *Settings → Sync across devices*. Choose a passphrase of **12+ characters**, keep "include the GitHub token" ticked, and tap **Turn on**.
-2. **iPhone:** open the dashboard URL in Safari → **Share → Add to Home Screen**, then open the app. In *Settings → Sync across devices*, enter the **same passphrase** and tap **Join**. Coins, positions, alerts and the token arrive automatically.
-3. **Server alerts about your positions:** add the repository secret **`CID_SYNC_KEY`** = the same passphrase.
+## How the action matrix is built and tested
 
-Devices check for changes every 5 minutes and whenever the app is reopened.
+- **Core position** comes from daily candles only, so it can be backtested over the whole history:
+  - **Trend:** moving-average structure, position in the 20/55-day range, the direction and stretch of the 200-day average, and the G indicator.
+  - **Momentum:** 7/30/90-day momentum, aggressive buying vs selling, 20/55/90-day breakouts, and the G indicator.
+- **Live adjustment:** derivatives (funding, open interest, positioning), patterns, failed auctions, valuation, on-chain and market context move each axis by at most 30–35%.
+- **Grid:** the grid thresholds are chosen on all coins' history **before** the last 12 months and scored on the last 12 months, which the grid has never seen. The **Model** tab shows the hit rate per recommendation type.
+- **Live loop:** calls are checked after their hold period. A new grid replaces the current one only if it beats it on the newest 30% of checked calls.
+- **Hysteresis:** a coin must clearly cross a zone border before its recommendation changes, which prevents flip-flopping alerts.
+- **Alerts:** changes in medium and long term recommendations, plus short term moves into *Accumulate (breakout)* or *Sell*, go to your phone as "Advisor changes".
 
-**Good to know**
-- The passphrase never leaves your devices or GitHub's secret store. Anyone without it sees only encrypted text.
-- If you forget the passphrase, choose a new one on the iPad (*Turn on* again) and re-join on the iPhone.
-- In a public repo, `data/state.json` (the learning history) is public. It contains no positions unless you set `CID_SYNC_KEY`. With that key set, it contains the server's log of position calls, including entry prices.
+## X feed setup (one time)
 
-## When Binance is not available
+X sells API access per use: about $0.005 per post read and $0.01 per account lookup. The loop reads only posts that are new since the last run.
 
-| Data | Order tried | On the GitHub (US) server |
-|---|---|---|
-| Prices, candles, order book, trades | Binance → **Coinbase** → OKX → Bybit → **Kraken** | Binance (backup address) → Coinbase → Kraken |
-| Funding rate, futures premium | Binance Futures → Bybit → OKX → **Kraken Futures** → Hyperliquid | **Kraken Futures**: new in v5, the server now gets funding and premium |
-| Open interest, long/short, taker flow | Binance Futures → Bybit → OKX | not available (these exchanges block US servers) |
+1. Go to **console.x.com** → create a developer account and an app → buy a small amount of credits and **set a monthly spending limit**.
+2. Copy the app's **Bearer Token**.
+3. In GitHub: **Settings → Secrets and variables → Actions → New repository secret** → `X_BEARER_TOKEN`.
+4. In the dashboard's **X feed** tab, add the accounts. Then go to **Settings → Sync to server** and tap **Save and sync now**, so the server knows the list.
+5. For an immediate fetch, tap **Refresh now** in the X feed tab (the token needs **Actions: Read and write**).
 
-- A whole price history always comes from **one** exchange; exchanges are never mixed within a chart.
-- A blocked exchange is paused for 15 minutes after 3 failures.
-- Fallback candles have no taker buy/sell split, so flow inputs are **left out** of the score rather than counted as neutral. The coin panel says so.
-- Every coin panel shows where its data came from, for example "prices from Binance · derivatives from Kraken Futures".
-- If every coin had to use fallback prices, or the synced settings could not be opened, you get a phone warning.
-- Bybit, OKX and Hyperliquid are only asked from your own devices. They block US/cloud servers, and Hyperliquid's terms exclude US persons.
+The tab shows the estimated monthly cost. Posts are public, so `data/xfeed.json` is public too.
 
-## Phone alerts
+## Install or update (upload, then one tap)
 
-These work as before: install the **ntfy** app, subscribe to a long random topic, and add it as the repository secret `NTFY_TOPIC`. The topic now also syncs between your devices.
+1. Unzip `crypto_dashboard_v6.zip`, open the folder, and upload **everything inside it** to your repo (**Add file → Upload files**, then **Commit**). Your `data/` folder and learning history stay as they are.
+2. In the dashboard, go to **Settings → Sync to server (GitHub)** → **Install / update server workflows**. This is needed because the workflow changed (feed-only runs, the X token).
+3. Optional: add the `X_BEARER_TOKEN` secret (above).
+4. **Actions → Server loop → Run workflow** once.
+
+The token needs **Contents**, **Workflows** and **Actions** permissions (all *Read and write*), limited to this repo.
+
+## Repository layout
+
+```
+index.html        layout and styles (five views)
+markets.js        exchange data with fallbacks
+engine.js         scoring, G indicator, walk-forward, action matrix + loop, learning, advice, alerts, sync, X feed data
+ui.js             views, matrix chart, analyst reports, chart crosshair, X feed tab, settings
+run.py            server loop: analysis, X feed, alerts, health log
+tests/            engine_test.js – 121 automated checks
+setup/workflows/  loop.yml + test.yml (installed by the dashboard button)
+server/           optional own server outside the US
+data/             written by the server loop – never upload or edit
+```
 
 ## Tests
 
-`node tests/engine_test.js` (Node 20+) runs **95 checks**. They also run before every hourly cycle and on every code change:
-- every exchange fallback, using each exchange's real response format
-- the GitHub-server rules and the circuit breakers
-- encrypted sync from iPad to iPhone to server, including a wrong passphrase
-- the workflow installer
-- no look-ahead, walk-forward integrity, the overfitting guard, the self-learning weights and a full render
+`node tests/engine_test.js` (Node 20+) runs **121 checks** before every hourly cycle and on every code change. They include:
+- the matrix has no look-ahead, is backtested on unseen data, never rates random data as high quality, adopts a better grid and rejects noise, and uses hysteresis
+- the reports, the simple views and the crosshair price readout
+- the X feed: 48-hour window, per-person view, script injection blocked
+- everything from v5: exchange fallbacks, encrypted sync, walk-forward, learning weights and more
 
-## Optional
+## Everything else
 
-`server/README_SERVER.md` covers running the loop on your own machine outside the US, which adds open interest and long/short data on the server. GitHub stays the automatic fallback.
+Phone alerts (ntfy / Telegram), the daily briefing (now listing short, medium and long term recommendations per coin), encrypted iPad ↔ iPhone sync, exchange fallbacks and the optional own server all work as before. See the **Model & track record** tab and `server/README_SERVER.md`.

@@ -1,4 +1,4 @@
-/* Crypto Intelligence Dashboard - markets.js (v5.0)
+/* Crypto Intelligence Dashboard - markets.js (v6.0)
  * Exchange data layer with automatic fallbacks. Every adapter returns data in Binance's format, so engine.js
  * works the same whichever exchange answers.
  *

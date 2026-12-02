@@ -1,6 +1,8 @@
-/* Crypto Intelligence Dashboard - ui.js (v5.0)
+/* Crypto Intelligence Dashboard - ui.js (v6.0)
  * Rendering, charts, settings and the app controller. Needs engine.js to be loaded first.
  *   Controller  loadAll (refresh cycle), boot (browser + ?server=1 headless mode), stTick
+ *   Views       setView: Decisions (action matrix, analyst summary) · Coin (analyst report, chart with crosshair) ·
+ *               X feed · Model & track record · Settings
  *   Panels      render, detail, gCard, revCard, posCard, patCard, sfpCard, volCard, lqCard, advCard,
  *               pfCard, ctxCard, healthCard (+ learnBlock/hhBlock), srvHtml
  *   Charts      drawChart (main), drawOF/drawOFD/drawOFC (order flow), drawVC (volume), drawLQ (valuation),
@@ -31,7 +33,7 @@ function hhBlock(){
   const H=HHIST&&HHIST.days;
   if(!H||!H.length)return'';
   const L=H.slice(-10).reverse();
-  return`<div style="margin-top:8px"><b>Model health over time (server log)</b></div><div class="sc"><table><tr><th>Day</th><th>Walk-fwd G-ST</th><th>Walk-fwd G-MT</th><th>Brier</th><th>Learned weights</th><th>Advice vs hold</th></tr>${L.map(d=>`<tr><td>${d.d}</td><td class="n">${d.wfST==null?'-':d.wfST}</td><td class="n">${d.wfMT==null?'-':d.wfMT}</td><td class="n">${d.brier==null?'-':d.brier.toFixed(3)}</td><td>${d.flST||d.flMT?[d.flST?'ST':'',d.flMT?'MT':''].filter(Boolean).join(' + '):'default'}</td><td class="n">${d.pfA==null?'-':pc(d.pfA*100)+' vs '+pc((d.pfH||0)*100)}</td></tr>`).join('')}</table></div>`
+  return`<div style="margin-top:8px"><b>Model health over time (server log)</b></div><div class="sc"><table><tr><th>Day</th><th>Matrix ST/MT/LT</th><th>Walk-fwd G-ST</th><th>Walk-fwd G-MT</th><th>Brier</th><th>Learned weights</th><th>Advice vs hold</th></tr>${L.map(d=>`<tr><td>${d.d}</td><td class="n">${d.mx?['ST','MT','LT'].map(k=>(d.mx[k]&&d.mx[k].score!=null)?d.mx[k].score:'-').join('/'):'-'}</td><td class="n">${d.wfST==null?'-':d.wfST}</td><td class="n">${d.wfMT==null?'-':d.wfMT}</td><td class="n">${d.brier==null?'-':d.brier.toFixed(3)}</td><td>${d.flST||d.flMT?[d.flST?'ST':'',d.flMT?'MT':''].filter(Boolean).join(' + '):'default'}</td><td class="n">${d.pfA==null?'-':pc(d.pfA*100)+' vs '+pc((d.pfH||0)*100)}</td></tr>`).join('')}</table></div>`
 }
 const sgp=s=>`<span class="pill" style="background:${s>0?'#1d4a46':s<0?'#5a2a35':'#2b3448'}">${s>0?'BUY':s<0?'SELL':'NEUTRAL'}</span>`;
 const gp=(s,hz)=>{
@@ -90,7 +92,7 @@ async function ghDo(){
     const r0=await fetch(api+'?ref='+encodeURIComponent(br),{headers:hd});
     if(r0.ok)sha=(await r0.json()).sha;
     else if(r0.status!==404)throw new Error('GitHub '+r0.status+' (check repo name and token)');
-    const body={assets:A.map(a=>[a.s,a.n,a.a]),fib:CFG.fib||'auto',events:evList().map(q=>q.d+'|'+q.n),alerts:CFG.alt||{}};
+    const body={assets:A.map(a=>[a.s,a.n,a.a]),fib:CFG.fib||'auto',events:evList().map(q=>q.d+'|'+q.n),alerts:CFG.alt||{},xfeed:CFG.xf||[]};
     if(CFG.syncPos&&!(CFG.sy&&CFG.sy.on))body.positions=CFG.pos||{};
     if(CFG.pfInit)body.pfInit=CFG.pfInit;
     const put=await fetch(api,{method:'PUT',headers:hd,body:JSON.stringify({message:'Update dashboard config',content:btoa(unescape(encodeURIComponent(JSON.stringify(body,null,2)))),sha,branch:br})});
@@ -855,9 +857,9 @@ const advCell=a=>{
 function repDownload(a){
   const x=a&&AN[a.s];
   if(!x)return;
-  const html='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+a.n+' advisor report</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:760px;margin:18px auto;padding:0 14px;color:#111}h1{font-family:Georgia,serif}.k{border:1px solid #ddd;border-radius:8px;padding:10px;margin:10px 0}.g{display:block}.mu{color:#666;font-size:13px}.big{font-family:Georgia,serif}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #eee;padding:4px;text-align:left;font-size:13px}.n{font-variant-numeric:tabular-nums}.up{color:#0a7d6e}.dn{color:#c0392b}</style><h1>'+a.n+' ('+a.s+') advisor report</h1><div class="mu">'+new Date().toLocaleString()+' · price '+f(x.p)+' USDT</div>'+advBody(a,x,true),b=new Blob([html],{type:'text/html'}),u=URL.createObjectURL(b),l=document.createElement('a');
+  const html='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(a.n)+' analyst report</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:760px;margin:18px auto;padding:0 14px;color:#111}h1{font-family:Georgia,serif}.k{border:1px solid #ddd;border-radius:8px;padding:10px;margin:10px 0}.g{display:block}.mu{color:#666;font-size:13px}.big{font-family:Georgia,serif}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #eee;padding:4px;text-align:left;font-size:13px}.n{font-variant-numeric:tabular-nums}.up{color:#0a7d6e}.dn{color:#c0392b}</style><h1>'+esc(a.n)+' ('+a.s+') crypto analyst report</h1><div class="mu">'+new Date().toLocaleString()+' · price '+f(x.p)+' USDT</div>'+anBody(a,x,true),b=new Blob([html],{type:'text/html'}),u=URL.createObjectURL(b),l=document.createElement('a');
   l.href=u;
-  l.download=a.s+'-advisor-report-'+new Date().toISOString().slice(0,10)+'.html';
+  l.download=a.s+'-analyst-report-'+new Date().toISOString().slice(0,10)+'.html';
   document.body.appendChild(l);
   l.click();
   setTimeout(()=>{
@@ -1369,6 +1371,7 @@ async function loadAll_(){
       }catch(e9){
       }
       const now=Date.now(),x=analyze(a,RAW[a.s],'1d',ST_.bias[a.s]||0);
+      XD[a.s]=x;
       feedback(a,x,now);
       ltTrack(a,x,now);
       alertCheck(a,x);
@@ -1393,6 +1396,14 @@ async function loadAll_(){
   }catch(e10){
   }
   try{
+    mxRefresh(Date.now())
+  }catch(e12){
+    console.error(e12)
+  }
+  if(!HEADLESS&&(CFG.xf||[]).length&&Date.now()-XF.t>3e5)xfLoad().then(()=>{
+    if(VIEW==='xfeed')render()
+  });
+  try{
     pfUpdate(Date.now())
   }catch(e7){
     console.error(e7)
@@ -1414,12 +1425,30 @@ function render(){
     if(RAW[a.s])AN[a.s]=analyze(a,RAW[a.s],TF,ST_.bias[a.s]||0)
   });
   if(HEADLESS)return;
-  const rows=A.filter(a=>AN[a.s]).sort((p,q)=>AN[q.s].s.ST-AN[p.s].s.ST);
+  const hzS=mxHz(),rows=A.filter(a=>AN[a.s]).sort((p,q)=>{
+    const P=MX[p.s]&&MX[p.s][hzS],Q_=MX[q.s]&&MX[q.s][hzS];
+    return P&&Q_?(Q_.x+Q_.y)-(P.x+P.y):AN[q.s].s.ST-AN[p.s].s.ST
+  });
   const pill=v=>`<span class="pill" style="background:${v>.1?'#1d4a46':v<-.1?'#5a2a35':'#2b3448'}">${v>0?'+':''}${v.toFixed(2)}</span>`;
-  $('ov').innerHTML='<tr><th>#</th><th>Asset</th><th>Price</th><th>24h</th><th>ST</th><th>MT</th><th>LT</th><th>Advice</th><th>G-ST</th><th>G-MT</th><th>Position</th><th>SFP 4h</th><th>Up/Down</th></tr>'+rows.map((a,i)=>{
+  const act=(s,hz,v)=>MX[s]&&MX[s][hz]?mxPill(MX[s][hz].a,1)+` <span class="mu n" style="font-size:11px">${v>0?'+':''}${v.toFixed(2)}</span>`:pill(v);
+  $('ov').innerHTML='<tr><th>#</th><th>Coin</th><th>Price</th><th>24h</th><th>Short term</th><th>Medium term</th><th>Long term</th><th>G-ST</th><th>G-MT</th><th>Position</th><th>Up/Down 48h</th></tr>'+rows.map((a,i)=>{
     const x=AN[a.s];
-    return`<tr class="r ${a.s===SEL?'sel':''}" data-s="${a.s}"><td>${i+1}</td><td>${a.s}</td><td class="n">${f(x.p)}</td><td class="n ${cs(x.chg)}">${pc(x.chg)}</td><td>${pill(x.s.ST)}</td><td>${pill(x.s.MT)}</td><td>${pill(x.s.LT)}</td><td>${advCell(a)}</td><td>${gp(a.s,'ST')}</td><td>${gp(a.s,'MT')}</td><td>${posCell(a)}</td><td>${sfpCell(a)}</td><td class="n">${x.pUp}/${100-x.pUp}</td></tr>`
+    return`<tr class="r ${a.s===SEL?'sel':''}" data-s="${a.s}" data-open="1"><td>${i+1}</td><td>${a.s}</td><td class="n">${f(x.p)}</td><td class="n ${cs(x.chg)}">${pc(x.chg)}</td><td>${act(a.s,'ST',x.s.ST)}</td><td>${act(a.s,'MT',x.s.MT)}</td><td>${act(a.s,'LT',x.s.LT)}</td><td>${gp(a.s,'ST')}</td><td>${gp(a.s,'MT')}</td><td>${posCell(a)}</td><td class="n">${x.pUp}/${100-x.pUp}</td></tr>`
   }).join('');
+  const mxe=$('mxc');
+  if(mxe)mxe.innerHTML=mxCard();
+  const ase=$('ans');
+  if(ase)ase.innerHTML=ansCard();
+  const mqe=$('mxq');
+  if(mqe&&VIEW==='model')mqe.innerHTML=mxqCard();
+  const xfe=$('xf');
+  if(xfe&&VIEW==='xfeed'){
+    const ae3=document.activeElement;
+    if(!(ae3&&ae3.id==='xfi'&&ae3.value)){
+      xfe.innerHTML=xfCard();
+      xfInit()
+    }
+  }
   $('tabs').innerHTML=A.map(a=>`<button class="${a.s===SEL?'on':''}" data-s="${a.s}">${a.s}</button>`).join('');
   const x=AN[SEL];
   if(!x&&$('det'))$('det').innerHTML=`<div class="card mu">Loading ${SEL} from Binance… If this stays, the pair may be unavailable or the connection is blocked.</div>`;
@@ -1431,17 +1460,21 @@ function render(){
     setTimeout(()=>{
       dt.style.minHeight=''
     },2e3);
-    drawChart(x);
-    ofAttach(x.a);
-    drawOF(x);
-    drawVC(x);
-    drawLQ(x);
-    patVerify(x.a).then(v=>{
+    if(VIEW==='coin'){
+      drawChart(x);
+      if(CFG.advx){
+        ofAttach(x.a);
+        drawOF(x);
+        drawVC(x);
+        drawLQ(x)
+      }else ofStop()
+    }else ofStop();
+    if(CFG.advx)patVerify(x.a).then(v=>{
       const e=$('patv');
       if(e&&v&&SEL===x.a.s)e.textContent=patVText(v)
     }).catch(()=>{
     });
-    sfpVerify(x.a).then(v=>{
+    if(CFG.advx)sfpVerify(x.a).then(v=>{
       const e=$('sfpv');
       if(e&&v&&SEL===x.a.s)e.textContent=sfpVText(v)
     }).catch(()=>{
@@ -1452,7 +1485,7 @@ function render(){
     const ae2=document.activeElement;
     if(!(ae2&&ae2.closest&&ae2.closest('#pf')&&ae2.tagName==='INPUT')){
       $('pf').innerHTML=pfCard()+ctxCard()+healthCard();
-      drawPF()
+      if(VIEW==='model')drawPF()
     }
   }
   gScore();
@@ -1469,10 +1502,10 @@ function detail(x){
   const r=recs(x),a=x.a,tr=x.comp.trend==null?'n/a':x.comp.trend>.4?'Uptrend':x.comp.trend<-.4?'Downtrend':'Range / transition',u=x.sup[0]?.v??x.p-1.5*x.atr,d=x.res[0]?.v??x.p+1.5*x.atr;
   const cv=v=>Math.abs(v)<.03?'Neutral':v>0?'Buy-side':'Sell-side',z=v=>v==null?'n/a (no perp)':v.toFixed(2);
   const H=(h,l)=>`<div class="k hz"><b>${l}</b>${r[h]}<div class="mu" style="margin-top:4px">Confidence <span class="n" style="color:var(--go)">${x.cf[h]}%</span> · score ${x.s[h].toFixed(2)}</div>${h==='LT'?'<div class="mu">Live-scored (90-day): '+ltQ(a.s)+'</div>':''}</div>`;
-  $('det').innerHTML=`${advCard(a,x)}<div class="card"><div class="hd" style="margin:0"><div><h2>${a.n} (${a.s}/USDT) <button data-rm="${a.s}" style="font-size:11px;padding:2px 7px">Remove</button></h2><span class="big n">${f(x.p)}</span> <span class="n ${cs(x.chg)}">${pc(x.chg)}</span></div><div style="text-align:right"><div>${tr}</div><div class="mu">ATR(14) ${f(x.atr)} · 7d ${pc(x.ret7*100)}</div><div class="mu">${mkSummary(a.s)}</div></div></div>
-<div class="tabs wrap" style="margin:8px 0">${IVS.map(v=>`<button data-iv="${v}" class="${v===CIV?'on':''}">${v}</button>`).join('')}<button data-fib="1">Fib: ${CFG.fib||'auto'}</button></div><div class="tabs wrap" style="margin:0 0 8px">${[['t+','Time +'],['t-','Time −'],['p+','Price +'],['p-','Price −'],['pu','↑'],['pd','↓'],['l','◀'],['r','▶'],['rs','Reset']].map(([k,t])=>`<button data-vz="${k}" style="padding:4px 9px">${t}</button>`).join('')}</div><div style="position:relative"><div class="tabs wrap" style="margin:0 0 8px">${chips([['mwa','MWA','#e8b04a'],['dmwa','Daily MWA','#6c9cff'],['zones','Zones','#3fb6a8'],['sr','S/R','#e5677a'],['sfp','SFP','#ff9ff3'],['pat','Patterns','#7cd6ff'],['vwap','VWAP','#ffd166'],['vp','Profile','#a0a8b8'],['walls','Walls','#8e9bb3'],['pos','Position','#ffffff'],['sig','Signals','#3fb6a8'],['gb','G badge','#e8b04a'],['detail','Names','#8e9bb3']])}<button data-lp="clean" style="padding:3px 8px;font-size:12px">Clean</button><button data-lp="all" style="padding:3px 8px;font-size:12px">All</button><button data-lp="none" style="padding:3px 8px;font-size:12px">None</button><button data-ly="h" style="padding:3px 8px;font-size:12px">Size ${['S','M','L','XL'][lay('h')]}</button></div><canvas id="cv" style="touch-action:pan-y;height:${chh()}px"></canvas><div id="axz" style="position:absolute;right:0;top:0;bottom:0;width:70px;touch-action:none"></div></div><div class="lg"><span><i style="background:#e8b04a"></i>50</span><span><i style="background:#6c9cff"></i>100</span><span><i style="background:#b98cf0"></i>200 MWA (chart interval)</span><span id="cvn"></span><span id="cvf"></span><span id="cvs"></span></div><div id="xh" class="mu" style="margin-top:6px;min-height:18px"></div></div>${ofCard()}${volCard(a)}${lqCard(a)}
+  $('det').innerHTML=`${anCard(a,x)}<div class="card"><div class="hd" style="margin:0"><div><h2>${a.n} (${a.s}/USDT) <button data-rm="${a.s}" style="font-size:11px;padding:2px 7px">Remove</button></h2><span class="big n">${f(x.p)}</span> <span class="n ${cs(x.chg)}">${pc(x.chg)}</span></div><div style="text-align:right"><div>${tr}</div><div class="mu">ATR(14) ${f(x.atr)} · 7d ${pc(x.ret7*100)}</div><div class="mu">${mkSummary(a.s)}</div></div></div>
+<div class="tabs wrap" style="margin:8px 0">${IVS.map(v=>`<button data-iv="${v}" class="${v===CIV?'on':''}">${v}</button>`).join('')}<button data-fib="1">Fib: ${CFG.fib||'auto'}</button></div><div class="tabs wrap" style="margin:0 0 8px">${[['t+','Time +'],['t-','Time −'],['p+','Price +'],['p-','Price −'],['pu','↑'],['pd','↓'],['l','◀'],['r','▶'],['rs','Reset']].map(([k,t])=>`<button data-vz="${k}" style="padding:4px 9px">${t}</button>`).join('')}</div><div style="position:relative"><div class="tabs wrap" style="margin:0 0 8px">${chips([['mwa','MWA','#e8b04a'],['dmwa','Daily MWA','#6c9cff'],['zones','Zones','#3fb6a8'],['sr','S/R','#e5677a'],['sfp','SFP','#ff9ff3'],['pat','Patterns','#7cd6ff'],['vwap','VWAP','#ffd166'],['vp','Profile','#a0a8b8'],['walls','Walls','#8e9bb3'],['pos','Position','#ffffff'],['sig','Signals','#3fb6a8'],['gb','G badge','#e8b04a'],['detail','Names','#8e9bb3']])}<button data-lp="clean" style="padding:3px 8px;font-size:12px">Clean</button><button data-lp="all" style="padding:3px 8px;font-size:12px">All</button><button data-lp="none" style="padding:3px 8px;font-size:12px">None</button><button data-ly="h" style="padding:3px 8px;font-size:12px">Size ${['S','M','L','XL'][lay('h')]}</button></div><div style="position:relative"><canvas id="cv" style="touch-action:pan-y;height:${chh()}px"></canvas><canvas id="cvx" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none"></canvas></div><div id="axz" style="position:absolute;right:0;top:0;bottom:0;width:70px;touch-action:none"></div></div><div class="lg"><span><i style="background:#e8b04a"></i>50</span><span><i style="background:#6c9cff"></i>100</span><span><i style="background:#b98cf0"></i>200 MWA (chart interval)</span><span id="cvn"></span><span id="cvf"></span><span id="cvs"></span></div><div id="xh" class="mu" style="margin-top:6px;min-height:18px"></div></div>${posCard(a,x)}<div class="card sc"><h2>Zones</h2><table><tr><th>Resistance</th><th>Price</th><th>Support</th><th>Price</th></tr>${[0,1,2].map(i=>`<tr><td>${x.res[i]?.l??'-'}</td><td class="n dn">${x.res[i]?f(x.res[i].v):'-'}</td><td>${x.sup[i]?.l??'-'}</td><td class="n up">${x.sup[i]?f(x.sup[i].v):'-'}</td></tr>`).join('')}${[0,1].map(i=>`<tr><td>Sell zone ${i+1}</td><td class="n dn">${x.res[i]?f(x.res[i].v-.25*x.atr)+' – '+f(x.res[i].v+.5*x.atr):'-'}</td><td>Buy zone ${i+1}</td><td class="n up">${x.sup[i]?f(x.sup[i].v-.5*x.atr)+' – '+f(x.sup[i].v+.25*x.atr):'-'}</td></tr>`).join('')}</table></div><div class="card" style="text-align:center"><button data-advx="1">${CFG.advx?'Hide':'Show'} advanced analysis</button> <span class="mu">order flow, volume and CVD, valuation bands, G indicator, patterns, failed auctions, classic advisor and raw scores</span></div><div class="advx">${advCard(a,x)}${ofCard()}${volCard(a)}${lqCard(a)}
 <div class="card"><h2>Directional probability</h2><div class="bar"><div style="width:${x.pUp}%;background:var(--up)"></div><div style="width:${100-x.pUp}%;background:var(--dn)"></div></div><div class="hd" style="margin:0"><span class="up n">${x.pUp}% upside to ${f(d)}</span><span class="dn n">${100-x.pUp}% retest of ${f(u)}</span></div></div>
-${posCard(a,x)}<div class="g" style="margin-bottom:12px">${H('ST','Short-term · 1–7 days')}${H('MT','Medium-term · 1–4 weeks')}${H('LT','Long-term · 1–6 months+')}</div>
+<div class="g" style="margin-bottom:12px">${H('ST','Short-term · 1–7 days')}${H('MT','Medium-term · 1–4 weeks')}${H('LT','Long-term · 1–6 months+')}</div>
 <div class="g" style="margin-bottom:12px">
 <div class="k"><b>Moving weighted averages (${TF==='1d'?'daily':'weekly'})</b><span class="n">50: ${f(x.m[50])}<br>100: ${f(x.m[100])}<br>200: ${f(x.m[200])}</span></div>
 <div class="k"><b>Cumulative volume delta</b>7d ${(x.c7*100).toFixed(1)}% of volume (${cv(x.c7)})<br>30d ${(x.c30*100).toFixed(1)}% (${cv(x.c30)})<div class="mu">${x.noTk?'Not available: '+(MK_NAME[x.src.spot]||x.src.spot)+' does not publish the taker buy/sell split, so flow inputs are left out of the score':'Flow proxy: taker-buy share today '+(x.tk*100).toFixed(1)+'%'}</div></div>
@@ -1480,7 +1513,7 @@ ${posCard(a,x)}<div class="g" style="margin-bottom:12px">${H('ST','Short-term ·
 <div class="k"><b>Funding and open interest</b>Funding ${x.fl==null?'n/a':x.fl.toFixed(4)+'%'} (z ${z(x.fz)})<br>OI z ${z(x.oz)}${x.oc==null?'':' · 7d '+pc(x.oc*100)}<br>${x.nfz===undefined?'Netflow: add a Glassnode key in Settings':x.nfl==null?'Netflow: unavailable for this asset or key':'Exchange netflow 24h '+Math.round(x.nfl).toLocaleString('en-US')+' · 7d '+Math.round(x.nf7).toLocaleString('en-US')+' (z '+z(x.nfz)+')'}</div>
 <div class="k"><b>Derivatives positioning (Binance perps)</b>${x.topr==null?'Perp data unavailable for this asset':`Top traders L/S ${x.topr.toFixed(2)} · crowd L/S ${x.gr==null?'n/a':x.gr.toFixed(2)} (z ${z(x.gz)})<br>Perp taker flow 7d ${x.pt7==null?'n/a':(x.pt7*100).toFixed(1)+'%'}${x.div?' · <span class="dn">diverges from spot CVD</span>':''}`}<br>Liquidations 24h: ${lqTxt(a.s)}</div>
 <div class="k"><b>VWAP and volume profile</b>VWAP day ${f(x.vwd)} · week ${f(x.vww)}<br>Anchored VWAP (90d low) ${f(x.avw)}<br>30d: POC ${f(x.vp30&&x.vp30.poc)} · VAL ${f(x.vp30&&x.vp30.val)} · VAH ${f(x.vp30&&x.vp30.vah)}<br>90d: POC ${f(x.vp90&&x.vp90.poc)} · VAL ${f(x.vp90&&x.vp90.val)} · VAH ${f(x.vp90&&x.vp90.vah)}<div class="mu">${x.vpos==null?'':x.vpos>.5?'Price is accepted above the 30d value area':x.vpos<-.5?'Price is below the 30d value area':'Price is inside the 30d value area'}</div></div>${sfpK(a)}${chainK(a,x)}</div>
-${sfpCard(a)}${patCard(a)}${gCard(a)}${revCard(a)}<div class="card sc"><h2>Zones</h2><table><tr><th>Resistance</th><th>Price</th><th>Support</th><th>Price</th></tr>${[0,1,2].map(i=>`<tr><td>${x.res[i]?.l??'-'}</td><td class="n dn">${x.res[i]?f(x.res[i].v):'-'}</td><td>${x.sup[i]?.l??'-'}</td><td class="n up">${x.sup[i]?f(x.sup[i].v):'-'}</td></tr>`).join('')}${[0,1].map(i=>`<tr><td>Sell zone ${i+1}</td><td class="n dn">${x.res[i]?f(x.res[i].v-.25*x.atr)+' – '+f(x.res[i].v+.5*x.atr):'-'}</td><td>Buy zone ${i+1}</td><td class="n up">${x.sup[i]?f(x.sup[i].v-.5*x.atr)+' – '+f(x.sup[i].v+.25*x.atr):'-'}</td></tr>`).join('')}</table></div>`
+${sfpCard(a)}${patCard(a)}${gCard(a)}${revCard(a)}</div>`
 }
 let CIV='1d';
 async function drawChart(x){
@@ -1521,6 +1554,7 @@ async function drawChart(x){
     hi=md+hf
   }
   const L=6,Rr=70,T=6,B=18,cw=(Wd-L-Rr)/N,Y=v=>T+(hi-v)/(hi-lo)*(Ht-T-B),X=i=>L+i*cw+cw/2;
+  CHM={lo,hi,T,B,Ht,Wd,L,Rr,N,cw,V,intra:['5m','15m','1h','4h'].includes(CIV),iv:CIV,s:x.a.s,p:x.p};
   g.font='10.5px system-ui';
   g.lineWidth=1;
   g.strokeStyle='#25314a';
@@ -1758,7 +1792,7 @@ async function drawChart(x){
       return v==null?'n/a':f(v)
     };
     if(xh)xh.innerHTML=`<b>${new Date(k.t).toLocaleString([],intra?{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}:{year:'numeric',month:'short',day:'numeric'})}</b> · O ${f(k.o)} H ${f(k.h)} L ${f(k.l)} C ${f(k.c)} (${pc((k.c/k.o-1)*100)}) · Vol ${fmtK(k.v)} · Delta ${fmtK(2*k.tb-k.v)} · MWA 50 ${mw(50)} · 100 ${mw(100)} · 200 ${mw(200)} <button data-xhc="1" style="padding:1px 7px;font-size:11px">Clear</button>`
-  }else if(xh)xh.textContent='Tap or hover a candle to read its values.';
+  }else if(xh)xh.textContent='Move the cursor over the chart (or tap it) for a crosshair with price and time; tap again to clear.';
   drawLabels(g,RL,Wd-Rr-3,true,T+6,Ht-B-6);
   drawLabels(g,LL,L+3,false,T+28,Ht-B-6);
   let bx=L;
@@ -1792,6 +1826,7 @@ async function drawChart(x){
     const m=CFG.fib||'auto';
     cf.textContent=x.fibOn?(m==='auto'?'Fibonacci shown: backtest found an edge':''):(m==='off'?'Fibonacci off':'Fibonacci hidden: no backtest edge for this asset')
   }
+  if(CXH)xhDraw()
 }
 document.addEventListener('click',e=>{
   const go=e.target.closest('[data-go]');
@@ -1875,7 +1910,44 @@ document.addEventListener('click',e=>{
   const xcb=e.target.closest('[data-xhc]');
   if(xcb){
     XH=null;
+    CXH=null;
+    xhDraw();
     redraw();
+    return
+  }
+  const vwb=e.target.closest('[data-view]');
+  if(vwb){
+    e.preventDefault();
+    setView(vwb.dataset.view);
+    return
+  }
+  const mxb=e.target.closest('[data-mxh]');
+  if(mxb){
+    CFG.mxh=mxb.dataset.mxh;
+    try{
+      localStorage.setItem('cid_cfg',JSON.stringify(CFG))
+    }catch(_){
+    }
+    render();
+    return
+  }
+  const avb=e.target.closest('[data-advx]');
+  if(avb){
+    CFG.advx=!CFG.advx;
+    try{
+      localStorage.setItem('cid_cfg',JSON.stringify(CFG))
+    }catch(_){
+    }
+    if(document.body&&document.body.classList)document.body.classList.toggle('advon',!!CFG.advx);
+    render();
+    return
+  }
+  const xdb=e.target.closest('[data-xfdel]');
+  if(xdb){
+    CFG.xf=(CFG.xf||[]).filter(h=>h!==xdb.dataset.xfdel);
+    cfgSave();
+    ghSchedule();
+    render();
     return
   }
   const lyb=e.target.closest('[data-ly]');
@@ -1959,6 +2031,10 @@ document.addEventListener('click',e=>{
       VW={...VW0}
     }
     SEL=t.dataset.s;
+    if(t.dataset.open&&VIEW!=='coin'){
+      setView('coin');
+      return
+    }
     render();
     return
   }
@@ -2075,7 +2151,8 @@ document.addEventListener('pointerdown',e=>{
 document.addEventListener('pointermove',e=>{
   const p=PT.get(e.pointerId);
   if(!p){
-    if(e.pointerType==='mouse'&&(e.target.id==='cv'||e.target.id==='ofc'||e.target.id==='vc'))setXH(e);
+    if(e.pointerType==='mouse'&&e.target.id==='cv')xhAt(e,false);
+    else if(e.pointerType==='mouse'&&(e.target.id==='ofc'||e.target.id==='vc'))setXH(e);
     return
   }
   const dx=e.clientX-p.x,dy=e.clientY-p.y;
@@ -2103,8 +2180,15 @@ document.addEventListener('pointermove',e=>{
 const pend=e=>{
   const p=PT.get(e.pointerId);
   PT.delete(e.pointerId);
-  if(e.type==='pointerup'&&p&&(p.id==='cv'||p.id==='ofc'||p.id==='vc')&&(p.mv||0)<8&&PT.size===0)setXH(e,1)
+  if(e.type==='pointerup'&&p&&p.id==='cv'&&(p.mv||0)<8&&PT.size===0)xhAt(e,true);
+  else if(e.type==='pointerup'&&p&&(p.id==='ofc'||p.id==='vc')&&(p.mv||0)<8&&PT.size===0)setXH(e,1)
 };
+document.addEventListener('pointerout',e=>{
+  if(e.pointerType==='mouse'&&e.target.id==='cv'&&CXH&&!CXH.lock){
+    CXH=null;
+    xhDraw()
+  }
+});
 document.addEventListener('pointerup',pend);
 document.addEventListener('pointercancel',pend);
 document.addEventListener('wheel',e=>{
@@ -2172,6 +2256,8 @@ async function boot(){
     window.__CID={done:true,data:d};
     return
   }
+  setView(VIEW,true);
+  if((CFG.xf||[]).length)xfLoad();
   lqStart();
   loadAll();
   setInterval(()=>{
@@ -2324,5 +2410,357 @@ function uiWorkflowsInit(){
     }catch(e){
       if(st)st.textContent='Workflows not installed: '+((e&&e.message)||e)
     }
+  }
+}
+
+// ===== views: Decisions · Coin · X feed · Model · Settings =====
+let VIEW=(typeof CFG!=='undefined'&&CFG.view)||'decide';
+const VIEWS=['decide','coin','xfeed','model','set'];
+function setView(v,quiet){
+  if(!VIEWS.includes(v))v='decide';
+  VIEW=v;
+  CFG.view=v;
+  try{
+    localStorage.setItem('cid_cfg',JSON.stringify(CFG))
+  }catch(e){
+  }
+  const b=document.body;
+  if(b){
+    if(b.dataset)b.dataset.view=v;
+    if(b.classList)b.classList.toggle('advon',!!CFG.advx)
+  }
+  document.querySelectorAll('[data-view]').forEach(e=>e.classList.toggle('on',e.dataset.view===v));
+  if(v==='set'){
+    const s=$('set');
+    if(s)s.open=true
+  }
+  if(!quiet){
+    render();
+    if(typeof scrollTo==='function')try{
+      scrollTo(0,0)
+    }catch(e){
+    }
+  }
+}
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mxPill=(a,small)=>`<span class="pill" style="background:${MXCOL[a]};color:#0e1420;font-weight:600;${small?'font-size:11px;padding:1px 6px;min-width:0':''}">${MXREC[a]}</span>`;
+const mxHz=()=>CFG.mxh||'MT';
+const pct=v=>v==null?'–':Math.round(v*100)+'%';
+
+// ----- the matrix chart (SVG, so it is sharp on iPad/iPhone and every coin is tappable)
+function mxSvg(hz){
+  const W_=640,H_=450,P={l:48,r:18,t:18,b:44},iw=W_-P.l-P.r,ih=H_-P.t-P.b,X=v=>P.l+(cl_(v,-1,1)+1)/2*iw,Y=v=>P.t+(1-cl_(v,-1,1))/2*ih,t=mxTh(hz);
+  const xb=[-1,-t.tx,t.tx,1],yb=[-1,-t.ty,t.ty,1];
+  let s=`<svg viewBox="0 0 ${W_} ${H_}" width="100%" style="max-width:780px;display:block;margin:0 auto;font-family:system-ui,sans-serif" role="img" aria-label="Action matrix, ${MXH[hz].lab}">`;
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++){
+    const x0=xb[i],x1=xb[i+1],y0=yb[j],y1=yb[j+1],a=mxCls((x0+x1)/2,(y0+y1)/2,t);
+    s+=`<rect x="${X(x0)}" y="${Y(y1)}" width="${X(x1)-X(x0)}" height="${Y(y0)-Y(y1)}" fill="${MXCOL[a]}" fill-opacity="${a==='HOLD'?.06:.13}" stroke="#25314a"/>`;
+    s+=`<text x="${X(x0)+6}" y="${Y(y1)+15}" font-size="11" fill="${MXCOL[a]}" fill-opacity=".9" font-weight="600">${MXREC[a].toUpperCase()}</text>`
+  }
+  s+=`<line x1="${X(0)}" y1="${P.t}" x2="${X(0)}" y2="${H_-P.b}" stroke="#3a4766" stroke-dasharray="3 4"/><line x1="${P.l}" y1="${Y(0)}" x2="${W_-P.r}" y2="${Y(0)}" stroke="#3a4766" stroke-dasharray="3 4"/>`;
+  s+=`<text x="${P.l}" y="${H_-12}" font-size="11" fill="#8e9bb3">◀ downtrend</text><text x="${W_-P.r}" y="${H_-12}" font-size="11" fill="#8e9bb3" text-anchor="end">uptrend ▶</text><text x="${(P.l+W_-P.r)/2}" y="${H_-12}" font-size="12" fill="#e9edf5" text-anchor="middle">Trend</text>`;
+  s+=`<text transform="translate(16 ${(P.t+H_-P.b)/2}) rotate(-90)" font-size="12" fill="#e9edf5" text-anchor="middle">Momentum / breakout</text><text x="${P.l-6}" y="${P.t+10}" font-size="10" fill="#8e9bb3" text-anchor="end">strong</text><text x="${P.l-6}" y="${H_-P.b}" font-size="10" fill="#8e9bb3" text-anchor="end">falling</text>`;
+  const pts=[];
+  for(const a of A){
+    const P_=MX[a.s]&&MX[a.s][hz];
+    if(!P_)continue;
+    const M=MXC[a.s],n=M?M.c.length:0,tr=[];
+    if(M&&P_.core)for(const k of MXH[hz].trail){
+      const i=n-1-k,x=M.core[hz].x[i],y=M.core[hz].y[i];
+      if(x!=null&&y!=null)tr.push([cl_(x+(P_.x-P_.cx),-1,1),cl_(y+(P_.y-P_.cy),-1,1)])
+    }
+    pts.push({s:a.s,P:P_,tr})
+  }
+  for(const q of pts)if(q.tr.length){
+    const pl=[...q.tr,[q.P.x,q.P.y]].map(([x,y])=>X(x).toFixed(1)+','+Y(y).toFixed(1)).join(' ');
+    s+=`<polyline points="${pl}" fill="none" stroke="${MXCOL[q.P.a]}" stroke-opacity=".55" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+    q.tr.forEach(([x,y],k)=>{
+      s+=`<circle cx="${X(x)}" cy="${Y(y)}" r="${2+k*.4}" fill="${MXCOL[q.P.a]}" fill-opacity=".45"/>`
+    })
+  }
+  const used=[];
+  for(const q of pts.sort((a,b)=>b.P.y-a.P.y)){
+    const cx=X(q.P.x),cy=Y(q.P.y);
+    let ly=cy+4;
+    for(let k=0;k<6&&used.some(u=>Math.abs(u.x-cx)<60&&Math.abs(u.y-ly)<13);k++)ly+=13*(k%2?-(k+1):(k+1));
+    used.push({x:cx,y:ly});
+    const st=mxSince(q.s,hz,q.P.a);
+    s+=`<g data-s="${q.s}" data-open="1" style="cursor:pointer"><title>${q.s}: ${MXREC[q.P.a]} · trend ${q.P.x.toFixed(2)} · momentum ${q.P.y.toFixed(2)}${st?' · since '+new Date(st).toLocaleDateString():''} (tap for the report)</title><circle cx="${cx}" cy="${cy}" r="14" fill="transparent"/><circle cx="${cx}" cy="${cy}" r="7.5" fill="${MXCOL[q.P.a]}" stroke="#0e1420" stroke-width="2"/><text x="${cx+11}" y="${ly}" font-size="12" font-weight="600" fill="#e9edf5">${q.s}</text></g>`
+  }
+  return s+'</svg>'
+}
+function mxCard(){
+  const hz=mxHz(),B=MXB.res[hz],T=(ST_.mx&&ST_.mx.tune&&ST_.mx.tune[hz])||{},L=mxLive(null,hz);
+  if(!Object.keys(MX).length)return'<div class="card mu">Action matrix: loading market data…</div>';
+  const rows=A.filter(a=>MX[a.s]&&MX[a.s][hz]).map(a=>({a,P:MX[a.s][hz]})).sort((p,q)=>(q.P.x+q.P.y)-(p.P.x+p.P.y)).map(({a,P:P_})=>{
+    const b=B&&B.per[a.s]&&B.per[a.s].by[P_.a],lv=mxLive(a.s,hz),st=mxSince(a.s,hz,P_.a);
+    return`<tr class="r" data-s="${a.s}" data-open="1"><td>${a.s}</td><td>${mxPill(P_.a)}</td><td class="n ${cs(P_.x)}">${P_.x>=0?'+':''}${P_.x.toFixed(2)}</td><td class="n ${cs(P_.y)}">${P_.y>=0?'+':''}${P_.y.toFixed(2)}</td><td class="mu">${st?new Date(st).toLocaleDateString([],{month:'short',day:'numeric'}):'new'}</td><td class="n">${b&&b.n>=3?pct(b.hit)+' <span class="mu">(n='+b.n+')</span>':'<span class="mu">–</span>'}</td><td class="n">${lv?Math.round(lv.q)+'/100 <span class="mu">(n='+lv.n+')</span>':'<span class="mu">pending</span>'}</td></tr>`
+  }).join('');
+  const btn=k=>`<button data-mxh="${k}" class="${k===hz?'on':''}">${MXH[k].lab} · ${MXH[k].per}</button>`;
+  return`<div class="card" id="mxcard"><div class="hd" style="margin:0 0 6px"><h2 style="margin:0">Action matrix</h2><div class="tabs" style="margin:0">${btn('ST')}${btn('MT')}${btn('LT')}</div></div>
+<div class="mu" style="margin-bottom:6px">Every coin is placed by the combined result of all indicators for this horizon: <b>trend</b> (moving averages, range position, G indicator, valuation and context) to the right, <b>momentum and breakout pressure</b> (momentum, buying vs selling, breakouts, derivatives, patterns and failed auctions) to the top. The dashed tail shows where it came from. Tap a coin for its report.</div>
+${mxSvg(hz)}
+<div class="lg" style="justify-content:center">${MXA.map(a=>`<span><i style="background:${MXCOL[a]};height:9px;width:9px;border-radius:50%"></i>${MXREC[a]}</span>`).join('')}</div>
+<div class="sc"><table style="margin-top:8px"><tr><th>Coin</th><th>Recommendation</th><th>Trend</th><th>Momentum</th><th>Since</th><th>Backtest: this call right</th><th>Live score</th></tr>${rows}</table></div>
+<div class="mu" style="margin-top:6px">Matrix quality, ${MXH[hz].lab.toLowerCase()}: ${B&&B.score!=null?`<b>${B.score}/100</b> out-of-sample over the last 12 months (${B.os.n} calls · accumulate calls right ${pct(B.os.upHit)} · trim/sell calls right ${pct(B.os.dnHit)})`:'backtest needs more history'} · live ${L?Math.round(L.q)+'/100 over '+L.n+' checked calls':'results start after '+MXH[hz].H+' days'} · grid ${mxThSrc(hz)} (trend ±${mxTh(hz).tx}, momentum ±${mxTh(hz).ty}).</div></div>`
+}
+// ----- analyst summary across coins (Decisions view)
+function ansCard(){
+  if(!Object.keys(MX).length)return'';
+  const by=hz=>{
+    const g={BREAKOUT:[],BUY:[],HOLD:[],TRIM:[],SELL:[]};
+    A.forEach(a=>{
+      const P_=MX[a.s]&&MX[a.s][hz];
+      if(P_)g[P_.a].push(a.s)
+    });
+    const acc=[...g.BREAKOUT.map(s=>s+' (breakout)'),...g.BUY];
+    return`<div class="k"><b>${MXH[hz].lab} · ${MXH[hz].per}</b><div><span class="up">Accumulate:</span> ${acc.join(', ')||'–'}</div><div><span class="mu">Hold:</span> ${g.HOLD.join(', ')||'–'}</div><div><span style="color:var(--go)">Trim:</span> ${g.TRIM.join(', ')||'–'}</div><div><span class="dn">Sell:</span> ${g.SELL.join(', ')||'–'}</div><div class="mu" style="margin-top:4px">${(()=>{
+      const B=MXB.res[hz],L=mxLive(null,hz);
+      return'Track record: backtest '+(B&&B.score!=null?B.score+'/100':'n/a')+' · live '+(L?Math.round(L.q)+'/100 (n='+L.n+')':'pending')
+    })()}</div></div>`
+  };
+  const rows=A.filter(a=>MX[a.s]).map(a=>`<tr class="r" data-s="${a.s}" data-open="1"><td>${a.s}</td>${['ST','MT','LT'].map(hz=>{
+    const P_=MX[a.s][hz];
+    return`<td>${P_?mxPill(P_.a,1):'–'}</td>`
+  }).join('')}<td class="n">${f(AN[a.s]?AN[a.s].p:XD[a.s]&&XD[a.s].p)}</td></tr>`).join('');
+  return`<div class="card"><h2>Analyst summary: what to accumulate, hold, trim or sell</h2><div class="g">${by('ST')}${by('MT')}${by('LT')}</div><div class="sc"><table style="margin-top:8px"><tr><th>Coin</th><th>Short term</th><th>Medium term</th><th>Long term</th><th>Price</th></tr>${rows}</table></div><div class="mu" style="margin-top:6px">Tap a coin for its full analyst report with entry, stop and target levels. Model output from public data; not financial advice.</div></div>`
+}
+// ----- per-coin analyst report (Coin view + download)
+const DRV={sE:'price vs its 20-day average',votes:'moving-average structure (50/100/200)',dp20:'position in the 20-day range',dp55:'position in the 55-day range',m7:'7-day momentum',m30:'30-day momentum',m90:'90-day momentum',f7:'aggressive buying vs selling (7 days)',f30:'aggressive buying vs selling (30 days)',gS:'G indicator (short term)',gM:'G indicator (medium term)',b20:'20-day breakout',b55:'55-day breakout',b90:'90-day breakout',slope:'direction of the 200-day average',ext:'stretch above the 200-day average',val:'volume-profile value area',vw:'weekly VWAP',avw:'anchored VWAP',ctx:'market context (sentiment, stablecoins, breadth)',chain:'on-chain activity',q200:'200-week valuation',mvrv:'on-chain valuation (MVRV)',fund:'funding rate (crowding)',oi:'open interest',book:'order book',top:'top-trader positioning',crowd:'crowd positioning',basis:'futures premium',lev:'leverage',sfp4:'failed-auction setup (4h)',sfph:'failed-auction setup (1h)',sfp1:'failed-auction setup (daily)',pat4:'chart pattern (4h)',pat1:'chart pattern (daily)'};
+function anDrivers(P_,hz){
+  const L=[],S=MXS[hz],bx=.3*P_.ex.cov,by=.35*P_.ey.cov,F=P_.F||{};
+  if(P_.core){
+    const sw=a=>sum(a.filter(([k])=>F[k]!=null).map(([,w])=>w))||1,wx=sw(S.x),wy=sw(S.y);
+    S.x.forEach(([k,w])=>{
+      if(F[k]!=null)L.push({k,c:(1-bx)*w/wx*F[k],ax:'trend'})
+    });
+    S.y.forEach(([k,w])=>{
+      if(F[k]!=null)L.push({k,c:(1-by)*w/wy*F[k],ax:'momentum'})
+    });
+    S.ya.forEach(([k,w])=>{
+      if(F[k])L.push({k,c:(1-by)*w*F[k],ax:'momentum'})
+    })
+  }
+  const ex=P_.ex.L,ey=P_.ey.L,tx=sum(ex.map(q=>q.w))||1,ty=sum(ey.map(q=>q.w))||1;
+  ex.forEach(q=>L.push({k:q.k,c:bx*q.w/tx*q.v,ax:'trend'}));
+  ey.forEach(q=>L.push({k:q.k,c:by*q.w/ty*q.v,ax:'momentum'}));
+  const lab=q=>`${DRV[q.k]||q.k} <span class="mu">(${q.ax})</span>`;
+  return{pro:L.filter(q=>q.c>.02).sort((a,b)=>b.c-a.c).slice(0,3).map(lab),con:L.filter(q=>q.c<-.02).sort((a,b)=>a.c-b.c).slice(0,3).map(lab)}
+}
+function anWhy(P_){
+  const t=P_.th,a=P_.a;
+  if(a==='BREAKOUT')return P_.x>t.tx?'Trend up and momentum strong: a breakout or trend continuation.':'Momentum is breaking out of a sideways range.';
+  if(a==='BUY')return'Trend up while momentum has cooled: a pullback inside an uptrend.';
+  if(a==='HOLD')return P_.x<-t.tx?'Trend still down, but momentum has turned up: possible bottoming, not confirmed yet.':'No clear trend and no strong momentum.';
+  if(a==='TRIM')return P_.x<-t.tx?'Trend down and bounces are weak.':'Sideways with momentum turning down.';
+  return'Trend down and momentum falling.'
+}
+function anLevels(x,hz){
+  const p=x.p,at=x.atr,s=x.sup,r=x.res,q=LTQ[x.a.s];
+  if(hz==='ST'){
+    const S=s[0]?s[0].v:p-1.5*at,R=r[0]?r[0].v:p+1.5*at;
+    return{S,R,T2:r[1]?r[1].v:R+at,lo:S-.5*at,hi:S+.25*at,stop:S-.5*at}
+  }
+  if(hz==='MT'){
+    const S=s[1]?s[1].v:(s[0]?s[0].v:p-2.5*at),R=r[1]?r[1].v:(r[0]?r[0].v:p+2.5*at);
+    return{S,R,T2:r[2]?r[2].v:R+2*at,lo:S-.5*at,hi:(s[0]?s[0].v:S+at),stop:S-.75*at}
+  }
+  const c=[x.m[200],q&&q.ma,q&&q.vals&&q.vals[1]].filter(v=>v!=null&&v<p),S=c.length?Math.max(...c):(q&&q.vals?q.vals[0]:p*.75),R=q&&q.vals&&q.vals[3]>p?q.vals[3]:Math.max(x.hi||p*1.3,p*1.15);
+  return{S,R,T2:q&&q.vals&&q.vals[4]>R?q.vals[4]:R*1.2,lo:S,hi:Math.min(p,S*1.08),stop:S*.9}
+}
+function anPlan(x,hz,a){
+  const L=anLevels(x,hz),cl=MXH[hz].close;
+  return{BREAKOUT:`Buy strength in small steps: a ${cl} above ${f(L.R)} confirms the breakout; add on a retest of that level. Invalidation below ${f(L.stop)}. Next target ${f(L.T2)}.`,
+    BUY:`Accumulate in 2–3 tranches between ${f(Math.min(L.lo,L.hi))} and ${f(Math.max(L.lo,L.hi))}. Invalidation below ${f(L.stop)}. First target ${f(L.R)}.`,
+    HOLD:`Keep existing holdings; no new buying for now. Buy only after a ${cl} above ${f(L.R)}; reduce on a ${cl} below ${f(L.S)}.`,
+    TRIM:`Take 20–30% off into strength near ${f(L.R)}. Keep the rest with a stop below ${f(L.stop)}. Re-add only after a ${cl} above ${f(L.R)}.`,
+    SELL:`Sell most of the position or stay out. Re-entry only after a ${cl} back above ${f(L.R)}. Next support ${f(L.S)}.`}[a]
+}
+function anConf(P_,hz,s){
+  const t=P_.th,ds=[Math.abs(P_.x-t.tx),Math.abs(P_.x+t.tx),Math.abs(P_.y-t.ty),Math.abs(P_.y+t.ty)],m=Math.min(...ds),B=MXB.res[hz],b=B&&B.os&&B.os.by[P_.a],lv=mxLive(s,hz,P_.a);
+  let c=48+34*Math.min(1,m/.3);
+  if(b&&b.n>=10)c=(c*10+b.hit*100*b.n)/(10+b.n);
+  if(lv&&lv.n>=6)c=(c*6+lv.hit*100*lv.n)/(6+lv.n);
+  return Math.round(cl_(c,35,90))
+}
+function anTrack(s,hz,a){
+  const B=MXB.res[hz],b=B&&B.per[s]&&B.per[s].by[a],bp=B&&B.os&&B.os.by[a],lv=mxLive(s,hz,a),la=mxLive(s,hz),H=MXH[hz].H;
+  const bt=b&&b.n>=3?`${MXREC[a]} calls on ${s} were right ${pct(b.hit)} of the time (n=${b.n}, avg ${pc(b.avg*100)} after ${H} days)`:bp&&bp.n>=5?`${MXREC[a]} calls on all coins were right ${pct(bp.hit)} (n=${bp.n}, avg ${pc(bp.avg*100)} after ${H} days)`:'not enough history for this call yet';
+  return`Backtest, last 12 months (unseen data): ${bt}.<br>Live: ${lv?`${Math.round(lv.hit*lv.n)} of ${lv.n} ${MXREC[a].toLowerCase()} calls right`:'no checked calls of this type yet'}${la?` · all ${s} calls ${Math.round(la.q)}/100 (n=${la.n})`:` · first results after ${H} days`}.`
+}
+function anBody(a,x,plain){
+  const R=MX[a.s];
+  if(!R)return'<div class="mu">The analyst report appears after the first refresh.</div>';
+  const d=advCompute(a,x),box=hz=>{
+    const P_=R[hz],dr=anDrivers(P_,hz),li=l=>l.length?'<ul style="margin:2px 0 0;padding-left:18px">'+l.map(q=>`<li>${q}</li>`).join('')+'</ul>':'<div class="mu">nothing notable</div>';
+    return`<div class="k" style="border-left:3px solid ${MXCOL[P_.a]}"><b>${MXH[hz].lab} · ${MXH[hz].per}</b><div style="margin:4px 0">${plain?'<b>'+MXREC[P_.a]+'</b>':mxPill(P_.a)} <span class="mu">confidence ${anConf(P_,hz,a.s)}%</span></div>${anConf(P_,hz,a.s)<45?'<div class="dn" style="font-size:13px">Low confidence: this type of call has not worked well recently. Prefer smaller size or wait for confirmation.</div>':''}<div>${anWhy(P_)} <span class="mu">(trend ${P_.x>=0?'+':''}${P_.x.toFixed(2)}, momentum ${P_.y>=0?'+':''}${P_.y.toFixed(2)})</span></div><div style="margin-top:6px"><b>What to do:</b> ${anPlan(x,hz,P_.a)}</div><div style="margin-top:6px"><b>Supports</b>${li(dr.pro)}<b>Argues against</b>${li(dr.con)}</div><div class="mu" style="margin-top:6px">${anTrack(a.s,hz,P_.a)}</div></div>`
+  };
+  return`<div class="big" style="font-size:19px;margin:4px 0 10px">Short term: ${MXREC[R.ST.a]} · Medium term: ${MXREC[R.MT.a]} · Long term: ${MXREC[R.LT.a]}</div><div class="g">${box('ST')}${box('MT')}${box('LT')}</div>
+<div class="k" style="margin-top:10px"><b>Risk</b> ${d.rl} (${d.rk}/10): ${d.rwhy.join('; ')||'calm conditions'}. Position size: ${d.size}.${d.evNote?' '+d.evNote:''}</div>
+<div class="mu" style="margin-top:8px">Generated by the dashboard's own model from price, volume, derivatives, on-chain and sentiment data. Every recommendation is logged, checked after its hold period (5, 20 and 90 days) and fed back into the matrix grid. General information, not personal financial advice.</div>`
+}
+function anCard(a,x){
+  return`<div class="card" id="ancard"><div class="hd" style="margin:0 0 4px"><h2 style="margin:0">Crypto analyst report · ${esc(a.n)} (${a.s})</h2><span class="mu">${new Date().toLocaleDateString()} · ${f(x.p)} USDT <button data-rep="${a.s}" style="padding:2px 8px;font-size:12px">Download</button></span></div>${anBody(a,x,false)}</div>`
+}
+// ----- matrix track record and learning (Model view)
+function mxqCard(){
+  const row=hz=>{
+    const B=MXB.res[hz],T=(ST_.mx&&ST_.mx.tune&&ST_.mx.tune[hz])||{},th_=mxTh(hz),by=B&&B.os?B.os.by:{};
+    const cells=MXA.map(a=>{
+      const b=by[a],lv=mxLive(null,hz,a);
+      return`<td class="n">${b?pct(b.hit)+' <span class="mu">('+b.n+', '+pc(b.avg*100)+')</span>':'–'}<br><span class="mu">live ${lv?pct(lv.hit)+' ('+lv.n+')':'–'}</span></td>`
+    }).join('');
+    return`<tr><td><b>${MXH[hz].lab}</b><br><span class="mu">${MXH[hz].H}-day check</span></td><td class="n">${B&&B.score!=null?B.score+'/100':'–'}<br><span class="mu">IC ${B&&B.os?B.os.ic.toFixed(3):'–'} vs default grid ${B&&B.base?B.base.ic.toFixed(3):'–'}</span></td>${cells}<td>±${th_.tx} / ±${th_.ty}<br><span class="mu">${mxThSrc(hz)}${T.n?' · '+T.n+' live checks'+(T.icNew!=null?', learned '+T.icNew.toFixed(3)+' vs '+T.icBase.toFixed(3):''):''}</span></td></tr>`
+  };
+  return`<div class="card sc" id="mxq"><h2>Action matrix and analyst reports: track record and self-learning</h2><table><tr><th>Horizon</th><th>Quality (unseen 12 months)</th>${MXA.map(a=>`<th>${MXREC[a]}</th>`).join('')}<th>Grid (trend / momentum)</th></tr>${row('ST')}${row('MT')}${row('LT')}</table><div class="mu" style="margin-top:6px">Each cell: share of calls that were right in the backtest (number of calls, average move after the hold period), then the live result. A buy-type call is right when the price rose, a trim/sell call when it fell, and hold when no large move followed. The grid is chosen on all history before the last 12 months and scored on the last 12 months, which it has never seen. Live: every recommendation is logged, checked after 5, 20 or 90 days, and a new grid is adopted only if it beats the current one on the newest 30% of checked calls.</div></div>`
+}
+// ----- X feed view
+function xfCard(){
+  const hs=CFG.xf||[],D=XF.data,who=CFG.xfp||'',coin=CFG.xfc||'',mode=CFG.xfm||'person',age=D&&D.updated?(Date.now()-Date.parse(D.updated))/6e4:null;
+  let posts=xfPosts(who||null,48).filter(p=>hs.some(h=>h.toLowerCase()===p.h.toLowerCase()));
+  posts.forEach(p=>p.m=xfMentions(p.text||''));
+  if(coin)posts=posts.filter(p=>p.m.includes(coin));
+  const cnt={};
+  posts.forEach(p=>p.m.forEach(s=>cnt[s]=(cnt[s]||0)+1));
+  const hl=t=>{
+    let o=esc(t).replace(/https?:\/\/\S+/g,u=>`<a href="${u.replace(/"/g,'')}" target="_blank" rel="noopener noreferrer">${u.length>40?u.slice(0,38)+'…':u}</a>`);
+    for(const a of A)o=o.replace(new RegExp('(^|[^A-Za-z0-9>])(\\$?'+a.s+')(?![A-Za-z0-9])','g'),'$1<b style="color:var(--go)">$2</b>');
+    return o
+  };
+  const ago=t=>{
+    const m=(Date.now()-t)/6e4;
+    return m<60?Math.round(m)+' min':m<1440?Math.round(m/60)+' h':Math.round(m/1440)+' d'
+  };
+  const post=p=>`<div class="k" style="margin-bottom:8px"><div class="mu"><b style="color:var(--tx)">${esc(p.name)}</b> @${esc(p.h)} · ${ago(p.ts)} ago · ${new Date(p.ts).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}${p.m.length?' · '+p.m.map(s=>`<span class="pill" style="min-width:0;padding:0 6px;background:#2b3448">${s}</span>`).join(' '):''}</div><div style="margin-top:4px;white-space:pre-wrap;word-break:break-word">${hl(p.text||'')}</div><div class="mu" style="margin-top:4px">♥ ${p.likes||0} · ↻ ${p.rts||0} · 💬 ${p.replies||0}${/^\d+$/.test(String(p.id))?` · <a href="https://x.com/${esc(p.h)}/status/${p.id}" target="_blank" rel="noopener noreferrer">open on X</a>`:''}</div></div>`;
+  let body;
+  if(!hs.length)body='<div class="mu">Add the X accounts you want to follow above.</div>';
+  else if(!D)body=`<div class="mu">${XF.err?'Feed not available yet: '+esc(XF.err)+'. ':'Loading the feed…'} The server loop fetches it hourly once the X_BEARER_TOKEN secret is set (see the box below).</div>`;
+  else if(mode==='person')body=hs.filter(h=>!who||h.toLowerCase()===who.toLowerCase()).map(h=>{
+    const U=(D.users||{})[Object.keys(D.users||{}).find(k=>k.toLowerCase()===h.toLowerCase())]||null,P_=posts.filter(p=>p.h.toLowerCase()===h.toLowerCase());
+    return`<h2 style="margin:14px 0 6px">${esc(U&&U.name||h)} <span class="mu">@${esc(h)} · ${P_.length} post${P_.length===1?'':'s'} in 48 h${U&&U.error?' · <span class="dn">'+esc(U.error)+'</span>':''}${!U?' · waiting for the next server run':''}</span></h2>${P_.map(post).join('')||'<div class="mu">No posts in the last 48 hours.</div>'}`
+  }).join('');
+  else body=posts.map(post).join('')||'<div class="mu">No posts in the last 48 hours.</div>';
+  const chip=h=>`<span class="pill" style="background:#2b3448;min-width:0;padding:3px 8px;margin:2px">@${esc(h)} <button data-xfdel="${esc(h)}" style="padding:0 5px;font-size:11px;margin-left:4px">✕</button></span>`;
+  return`<div class="card"><h2>X feed · last 48 hours</h2><div class="g"><div class="k"><b>Accounts</b><input id="xfi" placeholder="@handle or x.com/handle" autocomplete="off" style="max-width:220px"> <button id="xfa">Add</button><div style="margin-top:6px">${hs.map(chip).join('')||'<span class="mu">none yet</span>'}</div></div>
+<div class="k"><b>Show</b><select id="xfp" style="max-width:200px"><option value="">Everyone</option>${hs.map(h=>`<option value="${esc(h)}" ${h===who?'selected':''}>@${esc(h)}</option>`).join('')}</select> <select id="xfc" style="max-width:150px"><option value="">All posts</option>${A.map(a=>`<option value="${a.s}" ${a.s===coin?'selected':''}>mentions ${a.s}</option>`).join('')}</select><br><label class="mu"><input type="radio" name="xfm" value="person" ${mode==='person'?'checked':''} style="width:auto"> by person</label> <label class="mu"><input type="radio" name="xfm" value="time" ${mode!=='person'?'checked':''} style="width:auto"> newest first</label></div>
+<div class="k"><b>Status</b>${D&&D.updated?`Fetched ${age<60?Math.round(age)+' min':(age/60).toFixed(1)+' h'} ago by the server`:'Not fetched yet'}${D&&D.cost?` · ~$${(+D.cost.month_usd||0).toFixed(2)} this month on X`:''}<br><button id="xfr" style="margin-top:6px">Refresh now</button> <span id="xfs" class="mu">${esc(XF.msg||'')}</span><div class="mu">Refreshes hourly with the server loop. "Refresh now" starts a quick feed-only run (about 1–2 minutes).</div></div></div>
+${Object.keys(cnt).length?`<div class="mu" style="margin:6px 0">Mentions in the last 48 h: ${Object.entries(cnt).sort((a,b)=>b[1]-a[1]).map(([s,n])=>`<b>${s}</b> ${n}`).join(' · ')}</div>`:''}
+${body}
+<details class="k" style="margin-top:10px"><summary class="mu" style="cursor:pointer">Set up the X connection (one time)</summary><div class="mu" style="margin-top:6px">X sells API access per use: about $0.005 per post read and $0.01 per account lookup. The loop only fetches posts that are new since the last run, so 10 accounts posting 10 times a day cost roughly $15 a month. 1) Create a developer account at console.x.com, create an app, buy a small amount of credits and set a monthly spending limit. 2) Copy the app's Bearer Token. 3) Add it in GitHub: Settings → Secrets and variables → Actions → New repository secret → <b>X_BEARER_TOKEN</b>. 4) Add accounts above and press "Save and sync now" under Settings → Sync to server, so the server knows the list. Posts are public, so data/xfeed.json in your repo is public too.</div></details></div>`
+}
+function xfInit(){
+  const add=()=>{
+    const h=XFH($('xfi').value);
+    if(!xfOk(h)){
+      alert('That is not a valid X handle.');
+      return
+    }
+    CFG.xf=[...new Set([...(CFG.xf||[]),h])];
+    cfgSave();
+    ghSchedule();
+    $('xfi').value='';
+    render()
+  };
+  const a=$('xfa');
+  if(a)a.onclick=add;
+  const i=$('xfi');
+  if(i)i.onkeydown=e=>{
+    if(e.key==='Enter')add()
+  };
+  const p=$('xfp');
+  if(p)p.onchange=()=>{
+    CFG.xfp=p.value;
+    render()
+  };
+  const c=$('xfc');
+  if(c)c.onchange=()=>{
+    CFG.xfc=c.value;
+    render()
+  };
+  document.querySelectorAll('input[name="xfm"]').forEach(r=>r.onchange=()=>{
+    CFG.xfm=r.value;
+    render()
+  });
+  const r=$('xfr');
+  if(r)r.onclick=async()=>{
+    XF.msg='Starting the feed refresh on GitHub…';
+    const s=$('xfs');
+    if(s)s.textContent=XF.msg;
+    try{
+      const ok=await xfRefresh();
+      XF.msg=ok?'Updated '+new Date().toLocaleTimeString():'Still running on GitHub; it will appear shortly.'
+    }catch(e){
+      XF.msg='Could not refresh: '+((e&&e.message)||e)
+    }
+    render()
+  }
+}
+// ----- chart crosshair: dotted lines to the cursor, price on the right axis, time at the bottom
+let CHM=null,CXH=null;
+function xhDraw(){
+  const c=$('cvx'),b=$('cv');
+  if(!c||!b)return null;
+  const dpr=devicePixelRatio||1,W_=b.clientWidth,H_=b.clientHeight;
+  c.width=Math.round(W_*dpr);
+  c.height=Math.round(H_*dpr);
+  const g=c.getContext('2d');
+  g.setTransform(dpr,0,0,dpr,0,0);
+  g.clearRect(0,0,W_,H_);
+  const M=CHM;
+  if(!CXH||!M||M.s!==SEL)return null;
+  const px=CXH.px,py=cl_(CXH.py,M.T,M.Ht-M.B);
+  if(px<M.L||px>M.Wd-M.Rr)return null;
+  const i=cl_(Math.floor((px-M.L)/M.cw),0,M.N-1),xc=M.L+i*M.cw+M.cw/2,price=M.hi-(py-M.T)/(M.Ht-M.T-M.B)*(M.hi-M.lo),k=M.V[i];
+  g.save();
+  g.setLineDash([4,4]);
+  g.strokeStyle='rgba(233,237,245,.75)';
+  g.lineWidth=1;
+  g.beginPath();
+  g.moveTo(xc,M.T);
+  g.lineTo(xc,M.Ht-M.B);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(M.L,py);
+  g.lineTo(M.Wd-M.Rr,py);
+  g.stroke();
+  g.restore();
+  g.font='10.5px system-ui';
+  g.fillStyle='#e8b04a';
+  g.fillRect(M.Wd-M.Rr,py-9,M.Rr,18);
+  g.fillStyle='#0e1420';
+  g.fillText(f(price),M.Wd-M.Rr+4,py+4);
+  const t=k?k.t:M.V[M.V.length-1].t+(i-M.V.length+1)*IVMS[M.iv],ts=new Date(t).toLocaleString([],M.intra?{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}:{year:'2-digit',month:'short',day:'numeric'}),tw=g.measureText(ts).width+10,tx=cl_(xc-tw/2,M.L,M.Wd-M.Rr-tw);
+  g.fillStyle='#e8b04a';
+  g.fillRect(tx,M.Ht-M.B+1,tw,16);
+  g.fillStyle='#0e1420';
+  g.fillText(ts,tx+5,M.Ht-M.B+13);
+  if(k){
+    const yc=M.T+(M.hi-k.c)/(M.hi-M.lo)*(M.Ht-M.T-M.B);
+    g.fillStyle='#e9edf5';
+    g.beginPath();
+    g.arc(xc,yc,3,0,6.283);
+    g.fill()
+  }
+  const xh=$('xh');
+  if(xh)xh.innerHTML=k?`<b>${ts}</b> · O ${f(k.o)} H ${f(k.h)} L ${f(k.l)} C ${f(k.c)} (${pc((k.c/k.o-1)*100)}) · Vol ${fmtK(k.v)} · <span style="color:var(--go)">cursor ${f(price)} (${pc((price/M.p-1)*100)} vs now)</span>${CXH.lock?' <button data-xhc="1" style="padding:1px 7px;font-size:11px">Clear</button>':''}`:`<b>${ts}</b> (future) · <span style="color:var(--go)">cursor ${f(price)} (${pc((price/M.p-1)*100)} vs now)</span>`;
+  return{i,price,t}
+}
+function xhAt(e,lock){
+  const c=$('cv');
+  if(!c||!c.getBoundingClientRect)return;
+  const r=c.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
+  if(lock&&CXH&&CXH.lock&&Math.abs(CXH.px-px)<8&&Math.abs(CXH.py-py)<8){
+    CXH=null;
+    XH=null;
+    xhDraw();
+    redraw();
+    return
+  }
+  if(!lock&&CXH&&CXH.lock)return;
+  CXH={px,py,lock:!!lock};
+  const hit=xhDraw();
+  if(lock&&hit&&hit.t!=null){
+    XH=hit.t;
+    redraw()
   }
 }
