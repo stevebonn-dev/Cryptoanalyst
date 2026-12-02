@@ -9,6 +9,7 @@
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const WCRYPTO=globalThis.crypto&&globalThis.crypto.subtle?globalThis.crypto:require('crypto').webcrypto;
 const ROOT=path.join(__dirname,'..'),html=fs.readFileSync(path.join(ROOT,'index.html'),'utf8');
+const BODYATTR=Object.fromEntries([...((html.match(/<body([^>]*)>/)||['',''])[1]).matchAll(/([\w-]+)="([^"]*)"/g)].map(m=>[m[1],m[2]]));
 const srcs=[...html.matchAll(/<script src="([^"?]+)[^"]*"><\/script>/g)].map(m=>m[1]);
 for(const need of['markets.js','engine.js','ui.js'])if(!srcs.includes(need)){console.error('FAIL index.html must load '+need+', found: '+srcs.join(', '));process.exit(1)}
 const code=Object.fromEntries(srcs.map(s=>[s,fs.readFileSync(path.join(ROOT,s),'utf8')]));
@@ -105,8 +106,8 @@ async function fetchStub(u,opt){CALLS++;u=String(u);
  return resp(false,{})}
 const ctx2d=()=>new Proxy({},{get(t,k){if(k==='measureText')return()=>({width:10});return k in t?t[k]:()=>{}},set(t,k,v){t[k]=v;return true}});
 const el=()=>({textContent:'',innerHTML:'',value:'',checked:false,style:{},dataset:{},className:'',tagName:'DIV',offsetHeight:500,clientWidth:900,clientHeight:400,classList:{add(){},remove(){},toggle(){}},closest(){return null},querySelector(){return el()},prepend(){},appendChild(){},remove(){},click(){},blur(){},setPointerCapture(){},getBoundingClientRect(){return{left:0,top:0}},getContext(){return ctx2d()}});
-function env(search,winExtra){const store={},ELS={},doc={getElementById:id=>ELS[id]||(ELS[id]=el()),querySelectorAll:()=>[],createElement:()=>el(),addEventListener(){},activeElement:null,hidden:false,body:el()};
- return{doc,win:Object.assign({},winExtra||{}),ls:{getItem:k=>k in store?store[k]:null,setItem:(k,v)=>{store[k]=String(v)},removeItem:k=>{delete store[k]}},store,ELS,loc:{search,hostname:'',pathname:'/'}}}
+function env(search,winExtra){const store={},ELS={},LIS={},doc={getElementById:id=>ELS[id]||(ELS[id]=el()),querySelectorAll:()=>[],createElement:()=>el(),addEventListener:(t,f)=>{(LIS[t]=LIS[t]||[]).push(f)},activeElement:null,hidden:false,body:el()};
+ return{LIS,doc,win:Object.assign({},winExtra||{}),ls:{getItem:k=>k in store?store[k]:null,setItem:(k,v)=>{store[k]=String(v)},removeItem:k=>{delete store[k]}},store,ELS,loc:{search,hostname:'',pathname:'/'}}}
 const ARGS='document,window,localStorage,location,fetch,navigator,WebSocket,addEventListener,requestAnimationFrame,devicePixelRatio,innerHeight,setInterval,Notification,Blob,URL,crypto';
 const EXPORTS=';return{loadAll,render,AN,RAW,GX,BT,get LASTOK(){return LASTOK},get ST_(){return ST_},set ST_(v){ST_=v},cidExport,gInd,gWalk,fLearn,pk,notify,CFG,W,MK,SY,syEnable,syJoin,syncNow,syInbox,cfgSave,get A(){return A},ghWorkflows,MX:()=>MX,MXB:()=>MXB,MXC,XD,mxCore,mxCls,mxClsH,mxRefresh,mxTune,mxBacktest,XF,xfCard,xfPosts,xfMentions,drawChart,xhDraw,setView,get CHM(){return CHM},set CXH(v){CXH=v},anBody,pfSig,pfReplay,MXREC,get VIEW(){return VIEW}}';
 let APP,ENGONLY;try{
@@ -251,6 +252,20 @@ async function runTests(){
  ok(!/old post/.test(xt)&&/BTC breakout soon/.test(xt)&&/Watching SOL/.test(xt)&&/Alice/.test(xt)&&/Bob/.test(xt),'X feed shows only the last 48 hours, per person');
  ok(V.api.xfMentions('BTC to the moon, $eth too').join(',')==='BTC,ETH'&&V.api.xfPosts('alice',48).length===1,'coin mentions detected; per-person filter works');
  ok(/x\.com\/alice\/status\/111/.test(xh),'each post links to X');
+
+ // ================= 9. real taps: element nesting and the page's own click handler =================
+ {const mkNode=(attrs,parent,tag)=>{const n={tagName:(tag||'DIV').toUpperCase(),attrs,parent,dataset:{}};for(const k in attrs)if(k.startsWith('data-'))n.dataset[k.slice(5).replace(/-([a-z])/g,(m,c)=>c.toUpperCase())]=attrs[k];
+   n.matches=sel=>sel.split(',').some(s=>{s=s.trim();const nm=s.match(/^nav \[([\w-]+)\]$/);if(nm){let p=n.parent;for(;p;p=p.parent)if(p.tagName==='NAV')return nm[1] in n.attrs;return false}const m=s.match(/^\[([\w-]+)\]$/);return m?(m[1] in n.attrs):n.tagName===s.toUpperCase()});
+   n.closest=sel=>{for(let p=n;p;p=p.parent)if(p.matches(sel))return p;return null};return n};
+  const W=start('');for(let i=0;i<600&&!W.api.LASTOK;i++)await sleep(250);
+  const tap=t=>{const ev={target:t,preventDefault(){},stopPropagation(){}};(W.E.LIS.click||[]).forEach(f=>f(ev))};
+  const body=mkNode(BODYATTR,null,'body'),card=mkNode({},body),row=mkNode({'data-s':'ETH','data-open':'1'},card,'tr'),cell=mkNode({},row,'td');
+  ok((W.E.LIS.click||[]).length>0,'page registers its click handler');
+  tap(cell);ok(W.api.VIEW==='coin'&&W.api.CFG.view==='coin','tapping a coin row opens its report (tap is not swallowed by the page body)',W.api.VIEW);
+  const hb=mkNode({'data-mxh':'LT'},card,'button');tap(hb);ok(W.api.CFG.mxh==='LT','short/medium/long switch responds to taps',W.api.CFG.mxh);
+  const av=mkNode({'data-advx':'1'},card,'button');const was=!!W.api.CFG.advx;tap(av);ok(!!W.api.CFG.advx!==was,'"Show advanced analysis" responds to taps');
+  const nav=mkNode({},body,'nav'),lk=mkNode({'data-view':'model'},nav,'a');tap(lk);ok(W.api.VIEW==='model','tab bar switches views',W.api.VIEW);
+  const plain=mkNode({},card,'div');tap(plain);ok(W.api.VIEW==='model','tapping empty space does not change the view',W.api.VIEW)}
  await sleep(300);return{FAIL,RES}}
 
 setTimeout(()=>{console.error('FAIL test suite timed out');process.exit(1)},290000).unref();
