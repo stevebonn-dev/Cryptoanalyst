@@ -4,7 +4,8 @@
 // synthetic data, every exchange fallback (Coinbase, Kraken, Kraken Futures, Bybit, OKX, Hyperliquid), GitHub-server
 // rules, circuit breakers, walk-forward integrity, NO LOOK-AHEAD, overfitting guard, self-learning weights, alert filters,
 // encrypted device sync (iPad <-> iPhone <-> server), the workflow installer, the action matrix (no look-ahead, backtest,
-// self-tuning grid), analyst reports, the chart crosshair and the X feed (48-hour window, HTML escaping).
+// self-tuning grid), analyst reports, the chart crosshair, the X feed (48-hour window, HTML escaping) and chart patterns
+// (wedges, channels, breakout -> retest -> held/failed, track record without look-ahead, alerts).
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const WCRYPTO=globalThis.crypto&&globalThis.crypto.subtle?globalThis.crypto:require('crypto').webcrypto;
@@ -109,7 +110,7 @@ const el=()=>({textContent:'',innerHTML:'',value:'',checked:false,style:{},datas
 function env(search,winExtra){const store={},ELS={},LIS={},doc={getElementById:id=>ELS[id]||(ELS[id]=el()),querySelectorAll:()=>[],createElement:()=>el(),addEventListener:(t,f)=>{(LIS[t]=LIS[t]||[]).push(f)},activeElement:null,hidden:false,body:el()};
  return{LIS,doc,win:Object.assign({},winExtra||{}),ls:{getItem:k=>k in store?store[k]:null,setItem:(k,v)=>{store[k]=String(v)},removeItem:k=>{delete store[k]}},store,ELS,loc:{search,hostname:'',pathname:'/'}}}
 const ARGS='document,window,localStorage,location,fetch,navigator,WebSocket,addEventListener,requestAnimationFrame,devicePixelRatio,innerHeight,setInterval,Notification,Blob,URL,crypto';
-const EXPORTS=';return{loadAll,render,AN,RAW,GX,BT,get LASTOK(){return LASTOK},get ST_(){return ST_},set ST_(v){ST_=v},cidExport,gInd,gWalk,fLearn,pk,notify,CFG,W,MK,SY,syEnable,syJoin,syncNow,syInbox,cfgSave,get A(){return A},ghWorkflows,MX:()=>MX,MXB:()=>MXB,MXC,XD,mxCore,mxCls,mxClsH,mxRefresh,mxTune,mxBacktest,XF,xfCard,xfPosts,xfMentions,drawChart,xhDraw,setView,get CHM(){return CHM},set CXH(v){CXH=v},anBody,pfSig,pfReplay,MXREC,get VIEW(){return VIEW}}';
+const EXPORTS=';return{loadAll,render,AN,RAW,GX,BT,get LASTOK(){return LASTOK},get ST_(){return ST_},set ST_(v){ST_=v},cidExport,gInd,gWalk,fLearn,pk,notify,CFG,W,MK,SY,syEnable,syJoin,syncNow,syInbox,cfgSave,get A(){return A},ghWorkflows,MX:()=>MX,MXB:()=>MXB,MXC,XD,mxCore,mxCls,mxClsH,mxRefresh,mxTune,mxBacktest,XF,xfCard,xfPosts,xfMentions,drawChart,xhDraw,setView,get CHM(){return CHM},set CXH(v){CXH=v},anBody,pfSig,pfReplay,MXREC,get VIEW(){return VIEW},patDetect,patScore,patLive,patBTrun,patBTAll,patAlerts,patDraw,patLbl,ptrCard,ptqCard,anPat,PAT,srvKick,get SRV(){return SRV},set SRV(v){SRV=v}}';
 let APP,ENGONLY;try{
  APP=vm.runInThisContext('(function('+ARGS+'){\n'+srcs.map(s=>code[s]).join('\n')+'\n'+EXPORTS+'})',{filename:'app-bundle.js'});
  ENGONLY=vm.runInThisContext('(function('+ARGS+'){\n'+code['markets.js']+'\n'+code['engine.js']+'\n;return{W,analyze}})',{filename:'engine.js'});
@@ -266,6 +267,64 @@ async function runTests(){
   const av=mkNode({'data-advx':'1'},card,'button');const was=!!W.api.CFG.advx;tap(av);ok(!!W.api.CFG.advx!==was,'"Show advanced analysis" responds to taps');
   const nav=mkNode({},body,'nav'),lk=mkNode({'data-view':'model'},nav,'a');tap(lk);ok(W.api.VIEW==='model','tab bar switches views',W.api.VIEW);
   const plain=mkNode({},card,'div');tap(plain);ok(W.api.VIEW==='model','tapping empty space does not change the view',W.api.VIEW)}
+
+ // ================= 9. chart patterns: wedges, channels, breakout -> retest -> held / failed, track record =================
+ {scn();const PW=start('');for(let i=0;i<600&&!PW.api.LASTOK;i++)await sleep(250);const pa=PW.api;
+  const bars=path=>{let pv=path[0];return path.map((c,i)=>{const o=pv;pv=c;return{t:1.7e12+i*864e5,o,h:Math.max(o,c)+.05,l:Math.min(o,c)-.05,c,v:1000+(i%7)*10,tb:500,qv:1000*c,tq:500*c}})};
+  const det=(B,n)=>{const s=B.slice(0,n);return pa.patDetect(s.concat([s[s.length-1]]))},find=(P,nm)=>P.find(p=>p.name===nm)||null;
+  const Uw=i=>100-.3*i,Lwd=i=>80-.15*i,wed=[];for(let i=0;i<=96;i++)wed.push(Lwd(i)+(Uw(i)-Lwd(i))*(.5+.47*Math.cos(2*Math.PI*i/16)));
+  const BU=bars([...wed,Uw(97)+1,Uw(98)+2,Uw(99)+2.4,Uw(100)+.1,Uw(101)+.15,Uw(102)+4,Uw(103)+4.6,Uw(104)+5.2]),BD=bars([...wed,Uw(97)+1,Uw(98)+2,Uw(99)+2.4,Uw(100)+.1,Uw(101)+.15,Uw(102)-1.2,Uw(103)-1.5]);
+  const w0=find(det(BU,97),'Falling wedge');
+  ok(!!w0&&w0.bias===1&&['about','forming'].includes(w0.state),'falling wedge recognised before the break',w0&&w0.state+' q'+w0.quality);
+  const w1=find(det(BU,99),'Falling wedge');
+  ok(!!w1&&w1.state==='breakout'&&w1.dirB===1&&w1.ev.some(e=>e.k==='B'),'falling wedge breakout detected (close above the upper line)',w1&&w1.state);
+  const w2=find(det(BU,102),'Falling wedge');
+  ok(!!w2&&w2.state==='retest'&&w2.rt!=null,'retest of the broken line detected',w2&&w2.state);
+  const w3=find(det(BU,105),'Falling wedge');
+  ok(!!w3&&w3.state==='held'&&pa.patLbl(w3)==='retest held'&&w3.ev.some(e=>e.k==='H')&&pa.patScore(w3)>pa.patScore(w1||w3)-1e-9,'retest held: price moved on, strongest bullish signal',w3&&w3.state+' '+(w3.ev||[]).map(e=>e.k).join(''));
+  const w4=find(det(BD,104),'Falling wedge');
+  ok(!!w4&&w4.state==='failed'&&w4.rt!=null&&pa.patLbl(w4)==='retest failed'&&pa.patScore(w4)<0,'retest failed: back inside, signal turns bearish',w4&&w4.state+' '+pa.patLbl(w4));
+  const chs=[];for(let i=0;i<=110;i++)chs.push(95+.25*i+4.6*Math.cos(2*Math.PI*i/18));const CB=bars(chs);
+  const c1=find(det(CB,100),'Ascending channel'),c2=find(det(CB,91),'Ascending channel');
+  ok(!!c1&&c1.kind==='channel'&&c1.state==='lower'&&pa.patScore(c1)>0&&!!c1.M,'ascending trend channel recognised; price at channel support is a buy zone',c1&&c1.state+' pos '+(c1.pos!=null?c1.pos.toFixed(2):''));
+  ok(!!c2&&c2.state==='upper'&&pa.patScore(c2)<0,'at channel resistance the signal turns cautious',c2&&c2.state);
+  if(w3){const calls=[],g=new Proxy({},{get(t,k){if(k==='fillText')return s=>calls.push(String(s));if(k==='measureText')return()=>({width:10});return k in t?t[k]:()=>{}},set(t,k,v){t[k]=v;return true}});
+   const r=pa.patDraw(g,w3,0,106,i=>i*8,v=>400-(v-60)*10,0,900,0,400);
+   ok(r&&r.marks>=3&&calls.some(s=>/break/.test(s))&&calls.some(s=>/retest/.test(s))&&calls.some(s=>/held/.test(s)),'chart marks the break, the retest and whether it held',calls.join(' | '))}
+  {const K=series('BTCUSDT','1d',1200).map(pa.pk),X=900,K2=K.map((k,i)=>i>X?{...k,o:k.o*1.3,h:k.h*1.3,l:k.l*1.3,c:k.c*1.3}:k),E1=pa.patBTrun(K,[5,20]),E2=pa.patBTrun(K2,[5,20]),pre=E=>JSON.stringify(E.filter(e=>e.i+20<X));
+   ok(E1.filter(e=>e.i+20<X).length>0&&pre(E1)===pre(E2),'pattern track record has no look-ahead (changing later bars leaves earlier events unchanged)',E1.length+' events')}
+  if(w3&&w4){const keep=pa.ST_.patbt;pa.ST_.patbt={key:'x',t:Date.now(),n:40,coins:1,res:{'1d|wedge|held':{n:40,hit:[.7,.75],avg:[.01,.03],hs:[.69,.74]}}};
+   const s0=pa.patScore(w3),hi_=pa.patLive({...w3,tf:'1d'},'1d');pa.ST_.patbt.res['1d|wedge|held'].hs=[.3,.28];const lo_=pa.patLive({...w3,tf:'1d'},'1d');
+   ok(hi_>s0&&lo_<s0&&lo_>0,'live pattern weight follows its track record (up when such signals worked, down but not flipped when they failed)',[hi_,s0,lo_].map(v=>v.toFixed(3)).join(' / '));
+   pa.ST_.patbt.res['1d|wedge|held'].hs=[.69,.74];pa.PAT.BTC={t:Date.now(),res:{'4h':[],'1d':[{...w3,tf:'1d'}],'1w':[]}};
+   const ap=pa.anPat(pa.A.find(a=>a.s==='BTC'),'MT');
+   ok(/Chart pattern \(daily\)/.test(ap)&&/retest held/.test(ap)&&/Track record/.test(ap)&&/75%/.test(ap),'analyst report names the pattern, its state and its track record',ap.replace(/<[^>]+>/g,'').slice(0,160));
+   const M={};pa.patAlerts('BTC',{'1h':[{...w1,tf:'1h',quality:80}],'4h':[{...w1,tf:'4h',quality:80}],'1d':[{...w2,tf:'1d',quality:80}]},M);
+   const m1=pa.patAlerts('BTC',{'1h':[{...w3,tf:'1h',quality:80}],'4h':[{...w3,tf:'4h',quality:80}],'1d':[{...w4,tf:'1d',quality:80}]},M);
+   ok(m1.length===2&&m1.some(s=>/4-hour: Falling wedge retest held/.test(s))&&m1.some(s=>/daily: Falling wedge retest failed/.test(s))&&!m1.some(s=>/1-hour/.test(s)),'pattern alerts: retest held / failed on 4-hour and daily charts, no 1-hour noise',m1.map(s=>s.slice(0,60)).join(' || '));
+   ok(pa.patAlerts('BTC',{'4h':[{...w3,tf:'4h',quality:80}],'1d':[{...w4,tf:'1d',quality:80}]},M).length===0,'no repeated alert while the pattern state is unchanged');
+   if(c1)pa.PAT.ETH={t:Date.now(),res:{'4h':[],'1d':[{...c1,tf:'1d'}],'1w':[]}};
+   const rc=pa.ptrCard();ok(/Chart patterns across your coins/.test(rc)&&/data-s="BTC" data-open="1"/.test(rc)&&/retest held/.test(rc)&&(!c1||/channel support/.test(rc)),'Decisions view lists chart patterns across coins (tappable rows)');
+   pa.ST_.patbt=keep}
+  const t0=Date.now();await pa.patBTAll(true);const B=pa.ST_.patbt,dt=Date.now()-t0;
+  ok(B&&B.res&&B.n>0&&Object.keys(B.res).some(k=>k.startsWith('1d|all|'))&&Object.keys(B.res).some(k=>k.startsWith('4h|all|')),'pattern track record pooled over all coins on 4-hour and daily charts',B&&(B.n+' events in '+dt+' ms'));
+  ok(dt<20000,'pattern track record is quick enough for a phone (once a day)',dt+' ms');
+  ok(B&&JSON.stringify(B).length<12000,'pattern track record stays small in the saved state',B&&JSON.stringify(B).length+' bytes');
+  const qc=pa.ptqCard();ok(/track record and weighting/.test(qc)&&/Retests that held/.test(qc),'Model view shows the pattern track record and weights');
+  const ex=pa.cidExport();ok(Array.isArray(ex.latest.assets.BTC.pt),'pattern summary exported for the daily phone briefing');
+  {const g0=pa.CFG.gh,s0=pa.SRV,now=Date.now();pa.CFG.gh={repo:'me/cid',br:'main',tok:'T'};
+   pa.SRV={L:{updated:new Date(now-30*6e4).toISOString()}};const r1=await pa.srvKick(now);
+   pa.SRV={L:{updated:new Date(now-5*36e5).toISOString()}};const r2=await pa.srvKick(now),r3=await pa.srvKick(now+10*6e4),r4=await pa.srvKick(now+61*6e4);
+   pa.CFG.gh={repo:'me/cid'};const r5=await pa.srvKick(now+200*6e4);
+   ok(r1==='fresh'&&/^(started|failed)/.test(r2)&&r3==='recent'&&/^(started|failed)/.test(r4)&&r5==='no-token','stale server data: a device starts one server run, at most once an hour',[r1,r2,r3,r4,r5].join(' / '));
+   pa.CFG.gh=g0;pa.SRV=s0}
+  // sync: started from a PC with default settings; the iPad that holds the data joins and shares it
+  const GHk=GH;GH={};const PC=start(''),TAB=start(''),PH2=start(''),PP='correct horse battery staple';for(let i=0;i<600&&!(PC.api.LASTOK&&TAB.api.LASTOK&&PH2.api.LASTOK);i++)await sleep(100);
+  PC.api.CFG.gh={repo:'me/cid',br:'main',tok:'T'};PC.api.cfgSave();await PC.api.syEnable(PP,'PC',true);
+  TAB.api.CFG.gh={repo:'me/cid',br:'main'};TAB.api.CFG.pos={SOL:{e:150,sd:'L',t:NOW}};TAB.api.CFG.list=[['BTC','Bitcoin',.08],['SOL','Solana',.12]];TAB.api.cfgSave();
+  await TAB.api.syJoin(PP,'iPad',true);PH2.api.CFG.gh={repo:'me/cid',br:'main'};await PH2.api.syJoin(PP,'iPhone');
+  ok(PC.api.SY.st==='ok'&&TAB.api.SY.st==='ok'&&TAB.api.CFG.gh.tok==='T'&&PH2.api.SY.st==='ok'&&PH2.api.CFG.pos&&PH2.api.CFG.pos.SOL&&PH2.api.CFG.pos.SOL.e===150&&PH2.api.CFG.list&&PH2.api.CFG.list.length===2,'join and share: the device with the data keeps its coins and positions, and they reach the other devices',[PC.api.SY.err,TAB.api.SY.err,PH2.api.SY.err].filter(Boolean).join(' / '));
+  GH=GHk}
  await sleep(300);return{FAIL,RES}}
 
 setTimeout(()=>{console.error('FAIL test suite timed out');process.exit(1)},290000).unref();
