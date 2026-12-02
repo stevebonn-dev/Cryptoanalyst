@@ -1,0 +1,220 @@
+// tests/engine_test.js - automated regression test for the dashboard (no network needed)
+// Run locally or in GitHub Actions:  node tests/engine_test.js   (Node 20+)
+// Loads the scripts listed in index.html (markets.js, engine.js, ui.js) and checks the full server and browser cycle on
+// synthetic data, every exchange fallback (Coinbase, Kraken, Kraken Futures, Bybit, OKX, Hyperliquid), GitHub-server
+// rules, circuit breakers, walk-forward integrity, NO LOOK-AHEAD, overfitting guard, self-learning weights, alert filters,
+// encrypted device sync (iPad <-> iPhone <-> server) and the workflow installer.
+'use strict';
+const fs=require('fs'),path=require('path'),vm=require('vm');
+const WCRYPTO=globalThis.crypto&&globalThis.crypto.subtle?globalThis.crypto:require('crypto').webcrypto;
+const ROOT=path.join(__dirname,'..'),html=fs.readFileSync(path.join(ROOT,'index.html'),'utf8');
+const srcs=[...html.matchAll(/<script src="([^"?]+)[^"]*"><\/script>/g)].map(m=>m[1]);
+for(const need of['markets.js','engine.js','ui.js'])if(!srcs.includes(need)){console.error('FAIL index.html must load '+need+', found: '+srcs.join(', '));process.exit(1)}
+const code=Object.fromEntries(srcs.map(s=>[s,fs.readFileSync(path.join(ROOT,s),'utf8')]));
+
+// ---------- deterministic synthetic market + exchange and GitHub stubs (no network) ----------
+function rng(seed){let s=seed;return()=>{s=(s*1103515245+12345)%2147483648;return s/2147483648}}
+const IV={'5m':3e5,'15m':9e5,'1h':36e5,'4h':144e5,'1d':864e5,'1w':6048e5,'1M':2592e6};
+const NOW=Date.UTC(2026,11,1,19,0),BASE={BTCUSDT:90000,ETHUSDT:3000,SOLUSDT:140,ETHBTC:.033};
+const SER={};
+function series(sym,iv,limit,endTime){const key=sym+iv;let all=SER[key];if(!all){const ms=IV[iv],end=Math.floor(NOW/ms)*ms,r=rng(sym.length*977+ms%9973+(sym.charCodeAt(0)||0));let p=BASE[sym]||1;const total=2000,ps=[];all=[];const sig=.03*Math.sqrt(ms/864e5);
+ for(let i=0;i<total;i++){p*=Math.exp((r()-.5)*2*sig+.0004*Math.sin(i/40));ps.push(p)}
+ for(let i=0;i<total;i++){const t=end-(total-1-i)*ms,o=ps[i-1]||ps[i],c=ps[i],h=Math.max(o,c)*(1+r()*sig*.6),l=Math.min(o,c)*(1-r()*sig*.6),v=1000+r()*3000,tb=v*(.35+r()*.3);all.push([t,o+'',h+'',l+'',c+'',v+'',t+ms-1,(v*c)+'',100,tb+'',(tb*c)+'','0'])}SER[key]=all}
+ let a=all;if(endTime)a=a.filter(k=>k[0]<=endTime);return a.slice(-limit)}
+const resp=(ok,obj,st)=>({ok,status:st||(ok?200:404),json:async()=>obj});
+const B64E=s=>typeof btoa==='function'?btoa(unescape(encodeURIComponent(s))):Buffer.from(s,'utf8').toString('base64');
+const B64D=s=>typeof atob==='function'?decodeURIComponent(escape(atob(s.replace(/\s/g,'')))):Buffer.from(s,'base64').toString('utf8');
+let SCN={},CALLS=0,HOSTS={},GH={},GHSHA=0;
+function scn(o){SCN=Object.assign({binSpot:true,binFut:false,coinbase:false,kraken:false,krakenf:false,okx:false,bybit:false,hl:false},o||{});HOSTS={};CALLS=0}
+scn();
+const KRMAP={XBT:'BTC'};
+const bsym=(b,q)=>(KRMAP[b]||b)+(q==='USD'||q==='USDT'?'USDT':(KRMAP[q]||q));
+const blocked=(k)=>SCN[k]===403?resp(false,{},403):SCN[k]===451?resp(false,{},451):null;
+function qs(U){const o={};U.searchParams.forEach((v,k)=>o[k]=v);return o}
+const px=sym=>+series(sym,'1h',1)[0][4];
+async function fetchStub(u,opt){CALLS++;u=String(u);
+ const U=new URL(u.startsWith('http')?u:'http://local/'+u),h=U.hostname,q=qs(U);HOSTS[h]=(HOSTS[h]||0)+1;
+ // ----- static files of the repo (server mode reads config.json, data/*)
+ if(h==='local'){const p=U.pathname.slice(1);
+  if(p==='config.json')return resp(true,{assets:[['BTC','Bitcoin',.08],['ETH','Ethereum',.08],['SOL','Solana',.12]],fib:'auto',pfInit:10000,alerts:{}});
+  if(GH[p])return resp(true,JSON.parse(B64D(GH[p].content)));return resp(false,{})}
+ // ----- GitHub contents API (fake repo me/cid)
+ if(h==='api.github.com'){const m=U.pathname.match(/^\/repos\/me\/cid\/contents\/(.+)$/);if(!m)return resp(false,{});const p=decodeURIComponent(m[1]);
+  if(!opt||!opt.method||opt.method==='GET'){const f=GH[p];return f?resp(true,{content:f.content,sha:f.sha}):resp(false,{message:'Not Found'},404)}
+  if(opt.method==='PUT'){const auth=(opt.headers||{}).Authorization;if(auth!=='Bearer T')return resp(false,{},401);const b=JSON.parse(opt.body),f=GH[p];if(f&&b.sha!==f.sha)return resp(false,{},409);GH[p]={content:b.content,sha:'s'+(++GHSHA)};return resp(true,{content:{sha:GH[p].sha}})}}
+ // ----- Binance
+ if(h==='api.binance.com')return resp(false,{},451);
+ if(h==='data-api.binance.vision'){if(!SCN.binSpot)return resp(false,{},451);const sym=q.symbol;
+  if(U.pathname==='/api/v3/klines'){const iv=q.interval,lim=+q.limit,et=q.endTime;return resp(true,series(sym,iv,lim,et?+et:null))}
+  const p=px(sym);
+  if(U.pathname==='/api/v3/ticker/24hr')return resp(true,{lastPrice:p+'',priceChangePercent:'1.2',quoteVolume:'123456789'});
+  if(U.pathname==='/api/v3/depth'){const bids=[],asks=[];for(let i=1;i<=500;i++){bids.push([(p*(1-i*1e-4))+'',(1+i%7)+'']);asks.push([(p*(1+i*1e-4))+'',(1+i%5)+''])}return resp(true,{bids,asks})}
+  if(U.pathname==='/api/v3/aggTrades')return resp(true,[])}
+ if(h==='fapi.binance.com')return SCN.binFut?resp(false,{},404):resp(false,{},451);
+ // ----- Coinbase
+ if(h==='api.exchange.coinbase.com'){const b=blocked('coinbase');if(b||!SCN.coinbase)return b||resp(false,{},451);
+  const m=U.pathname.match(/^\/products\/([A-Z0-9]+)-([A-Z]+)\/(\w+)$/);if(!m)return resp(false,{},404);const sym=bsym(m[1],m[2]);if(!BASE[sym])return resp(false,{message:'NotFound'},404);
+  if(m[3]==='candles'){const G=+q.granularity,iv={300:'5m',900:'15m',3600:'1h',86400:'1d'}[G],s=Date.parse(q.start),e=Date.parse(q.end);if((e-s)/1e3/G>300)return resp(false,{message:'too many'},400);
+   return resp(true,series(sym,iv,2000).filter(k=>k[0]>=s&&k[0]<=e).reverse().map(k=>[k[0]/1e3,+k[3],+k[2],+k[1],+k[4],+k[5]]))}
+  const p=px(sym);
+  if(m[3]==='stats')return resp(true,{open:String(p/1.01),high:String(p*1.02),low:String(p*.97),last:String(p),volume:'1234.5'});
+  if(m[3]==='book'){const bids=[],asks=[];for(let i=1;i<=300;i++){bids.push([String(p*(1-i*1e-4)),'1.5',3]);asks.push([String(p*(1+i*1e-4)),'1.2',2])}return resp(true,{bids,asks})}
+  if(m[3]==='trades')return resp(true,Array.from({length:50},(_,i)=>({time:new Date(NOW-i*1e3).toISOString(),trade_id:i,price:String(p),size:'0.1',side:i%3?'buy':'sell'})));
+  return resp(false,{},404)}
+ // ----- Kraken spot
+ if(h==='api.kraken.com'){const b=blocked('kraken');if(b||!SCN.kraken)return b||resp(false,{},451);const pair=q.pair||'',mm=pair.match(/^(XBT|[A-Z]+?)(USD|XBT)$/),sym=mm?bsym(mm[1],mm[2]):'';
+  if(!BASE[sym])return resp(true,{error:['EQuery:Unknown asset pair'],result:{}});const key='X'+pair;
+  if(U.pathname==='/0/public/OHLC'){const iv={5:'5m',15:'15m',60:'1h',240:'4h',1440:'1d'}[+q.interval];return resp(true,{error:[],result:{[key]:series(sym,iv,720).map(k=>[k[0]/1e3,k[1],k[2],k[3],k[4],k[4],k[5],10]),last:1}})}
+  const p=px(sym);
+  if(U.pathname==='/0/public/Ticker')return resp(true,{error:[],result:{[key]:{c:[String(p),'1'],o:String(p/1.01),v:['10','500'],p:[String(p),String(p)]}}});
+  if(U.pathname==='/0/public/Depth'){const bids=[],asks=[];for(let i=1;i<=200;i++){bids.push([String(p*(1-i*1e-4)),'2',NOW/1e3]);asks.push([String(p*(1+i*1e-4)),'2',NOW/1e3])}return resp(true,{error:[],result:{[key]:{bids,asks}}})}
+  if(U.pathname==='/0/public/Trades')return resp(true,{error:[],result:{[key]:Array.from({length:40},(_,i)=>[String(p),'0.2',NOW/1e3-i,i%2?'b':'s','l','',i]),last:'1'}});
+  return resp(false,{},404)}
+ // ----- Kraken Futures
+ if(h==='futures.kraken.com'){const b=blocked('krakenf');if(b||!SCN.krakenf)return b||resp(false,{},451);
+  if(U.pathname==='/derivatives/api/v3/tickers')return resp(true,{result:'success',tickers:['XBT','ETH','SOL'].map(b_=>{const p=px(bsym(b_,'USD'));return{tag:'perpetual',symbol:'PF_'+b_+'USD',markPrice:p*1.0004,indexPrice:p,fundingRate:1e-7,openInterest:1234}})});
+  if(U.pathname==='/derivatives/api/v3/historical-funding-rates'){const r=rng(q.symbol.length*31);return resp(true,{result:'success',rates:Array.from({length:24*60},(_,i)=>({timestamp:new Date(Math.floor(NOW/36e5)*36e5-(24*60-1-i)*36e5).toISOString(),fundingRate:1e-9,relativeFundingRate:(r()-.45)*2e-5}))})}
+  return resp(false,{},404)}
+ // ----- Bybit
+ if(h==='api.bybit.com'){const b=blocked('bybit');if(b||!SCN.bybit)return b||resp(false,{},403);const sym=q.symbol;if(!BASE[sym])return resp(true,{retCode:10001,retMsg:'Not supported symbols'});
+  const ok=list=>resp(true,{retCode:0,result:{list}}),r=rng(sym.length*7+U.pathname.length);
+  if(U.pathname==='/v5/market/funding/history')return ok(Array.from({length:200},(_,i)=>({symbol:sym,fundingRate:String((r()-.45)*2e-4),fundingRateTimestamp:String(Math.floor(NOW/288e5)*288e5-i*288e5)})));
+  if(U.pathname==='/v5/market/open-interest'){const st={'5min':3e5,'15min':9e5,'30min':18e5,'1h':36e5,'4h':144e5,'1d':864e5}[q.intervalTime];return ok(Array.from({length:+q.limit},(_,i)=>({openInterest:String(50000+r()*5000),timestamp:String(Math.floor(NOW/st)*st-i*st)})))}
+  if(U.pathname==='/v5/market/account-ratio')return ok(Array.from({length:+q.limit},(_,i)=>{const b_=.45+r()*.15;return{symbol:sym,buyRatio:String(b_),sellRatio:String(1-b_),timestamp:String(Math.floor(NOW/864e5)*864e5-i*864e5)}}));
+  if(U.pathname==='/v5/market/tickers'){const p=px(sym);return ok([{symbol:sym,markPrice:String(p*1.0003),indexPrice:String(p),fundingRate:'0.0001',lastPrice:String(p),price24hPcnt:'0.012',turnover24h:'1000000'}])}
+  if(U.pathname==='/v5/market/kline'){const iv={'5':'5m','15':'15m','60':'1h','240':'4h','D':'1d'}[q.interval];let a=series(sym,iv,2000);if(q.end)a=a.filter(k=>k[0]<=+q.end);return ok(a.slice(-1000).reverse().map(k=>[String(k[0]),k[1],k[2],k[3],k[4],k[5],k[7]]))}
+  return resp(false,{},404)}
+ // ----- OKX
+ if(h==='www.okx.com'){const b=blocked('okx');if(b||!SCN.okx)return b||resp(false,{},403);const ok=data=>resp(true,{code:'0',msg:'',data}),inst=q.instId||'',ccy=q.ccy||inst.split('-')[0],sym=bsym(ccy,'USDT'),r=rng(ccy.length*13+U.pathname.length);
+  if(!BASE[sym])return resp(true,{code:'51001',msg:'Instrument ID does not exist',data:[]});
+  const per={'5m':3e5,'1H':36e5,'1D':864e5}[q.period];
+  if(U.pathname==='/api/v5/public/funding-rate-history')return ok(Array.from({length:100},(_,i)=>({instId:inst,fundingRate:String((r()-.45)*2e-4),fundingTime:String(Math.floor(NOW/288e5)*288e5-i*288e5)})));
+  if(U.pathname==='/api/v5/rubik/stat/contracts/open-interest-volume')return ok(Array.from({length:100},(_,i)=>[String(Math.floor(NOW/per)*per-i*per),String(4e9+r()*1e8),String(1e9)]));
+  if(U.pathname==='/api/v5/rubik/stat/contracts/long-short-account-ratio')return ok(Array.from({length:100},(_,i)=>[String(Math.floor(NOW/per)*per-i*per),String(.8+r()*.5)]));
+  if(U.pathname==='/api/v5/rubik/stat/taker-volume')return ok(Array.from({length:100},(_,i)=>[String(Math.floor(NOW/per)*per-i*per),String(1000+r()*300),String(1000+r()*300)]));
+  if(U.pathname==='/api/v5/public/mark-price')return ok([{instId:inst,markPx:String(px(sym)*1.0002)}]);
+  if(U.pathname==='/api/v5/market/index-tickers')return ok([{instId:inst,idxPx:String(px(sym))}]);
+  if(U.pathname==='/api/v5/market/candles'||U.pathname==='/api/v5/market/history-candles'){const iv={'5m':'5m','15m':'15m','1H':'1h','4H':'4h','1Dutc':'1d'}[q.bar];let a=series(sym,iv,2000);if(q.after)a=a.filter(k=>k[0]<+q.after);return ok(a.slice(-(+q.limit)).reverse().map(k=>[String(k[0]),k[1],k[2],k[3],k[4],k[5],k[5],k[7],'1']))}
+  return resp(false,{},404)}
+ // ----- Hyperliquid
+ if(h==='api.hyperliquid.xyz'){const b=blocked('hl');if(b||!SCN.hl)return b||resp(false,{},403);const body=JSON.parse((opt&&opt.body)||'{}');
+  if(body.type==='metaAndAssetCtxs')return resp(true,[{universe:[{name:'BTC'},{name:'ETH'},{name:'SOL'}]},['BTC','ETH','SOL'].map(c=>({funding:'0.0000125',openInterest:'1000',markPx:String(px(c+'USDT')*1.0002),oraclePx:String(px(c+'USDT'))}))]);
+  if(body.type==='fundingHistory'){const r=rng(body.coin.length*17);return resp(true,Array.from({length:480},(_,i)=>({coin:body.coin,fundingRate:String((r()-.45)*3e-5),premium:'0',time:Math.floor(NOW/36e5)*36e5-(479-i)*36e5})))}
+  return resp(false,{},404)}
+ return resp(false,{})}
+const ctx2d=()=>new Proxy({},{get(t,k){if(k==='measureText')return()=>({width:10});return k in t?t[k]:()=>{}},set(t,k,v){t[k]=v;return true}});
+const el=()=>({textContent:'',innerHTML:'',value:'',checked:false,style:{},dataset:{},className:'',tagName:'DIV',offsetHeight:500,clientWidth:900,clientHeight:400,classList:{add(){},remove(){},toggle(){}},closest(){return null},querySelector(){return el()},prepend(){},appendChild(){},remove(){},click(){},blur(){},setPointerCapture(){},getBoundingClientRect(){return{left:0,top:0}},getContext(){return ctx2d()}});
+function env(search,winExtra){const store={},ELS={},doc={getElementById:id=>ELS[id]||(ELS[id]=el()),querySelectorAll:()=>[],createElement:()=>el(),addEventListener(){},activeElement:null,hidden:false,body:el()};
+ return{doc,win:Object.assign({},winExtra||{}),ls:{getItem:k=>k in store?store[k]:null,setItem:(k,v)=>{store[k]=String(v)},removeItem:k=>{delete store[k]}},store,ELS,loc:{search,hostname:'',pathname:'/'}}}
+const ARGS='document,window,localStorage,location,fetch,navigator,WebSocket,addEventListener,requestAnimationFrame,devicePixelRatio,innerHeight,setInterval,Notification,Blob,URL,crypto';
+const EXPORTS=';return{loadAll,render,AN,RAW,GX,BT,get LASTOK(){return LASTOK},get ST_(){return ST_},set ST_(v){ST_=v},cidExport,gInd,gWalk,fLearn,pk,notify,CFG,W,MK,SY,syEnable,syJoin,syncNow,syInbox,cfgSave,get A(){return A},ghWorkflows}';
+let APP,ENGONLY;try{
+ APP=vm.runInThisContext('(function('+ARGS+'){\n'+srcs.map(s=>code[s]).join('\n')+'\n'+EXPORTS+'})',{filename:'app-bundle.js'});
+ ENGONLY=vm.runInThisContext('(function('+ARGS+'){\n'+code['markets.js']+'\n'+code['engine.js']+'\n;return{W,analyze}})',{filename:'engine.js'});
+}catch(e){console.error('FAIL syntax error in markets.js, engine.js or ui.js:',e.message);process.exit(1)}
+
+const RES=[];let FAIL=0;const ok=(c,name,info)=>{RES.push((c?'PASS ':'FAIL ')+name+(info!=null&&info!==''?'  ['+info+']':''));if(!c)FAIL++};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms)),fin=v=>typeof v==='number'&&isFinite(v);
+function start(search,winExtra){const E=env(search,winExtra),WS=function(){this.close=()=>{};this.send=()=>{};setTimeout(()=>this.onclose&&this.onclose(),10)};
+ const api=APP(E.doc,E.win,E.ls,E.loc,fetchStub,{userAgent:'Mozilla/5.0 (iPad)'},WS,()=>{},cb=>setTimeout(cb,0),1,800,()=>0,undefined,function(){},{createObjectURL(){return''},revokeObjectURL(){}},WCRYPTO);return{api,E}}
+async function headless(winExtra){const S=start('?server=1',winExtra);for(let i=0;i<800&&!(S.E.win.__CID&&S.E.win.__CID.done);i++)await sleep(250);return{S,D:S.E.win.__CID&&S.E.win.__CID.data}}
+async function runTests(){
+ if(typeof ENGONLY==='function'){let e1=null,r1=null;try{const E0=env('');r1=ENGONLY(E0.doc,E0.win,E0.ls,E0.loc,fetchStub,{},function(){},()=>{},cb=>setTimeout(cb,0),1,800,()=>0,undefined,function(){},{},WCRYPTO)}catch(e){e1=e.message}ok(!e1&&!!(r1&&r1.W&&r1.analyze),'markets.js + engine.js load on their own without ui.js',e1||'ok')}
+ // ================= 1. normal cycle (Binance spot, no derivatives) =================
+ scn();let t0=Date.now();const {S,D}=await headless();const secs=(Date.now()-t0)/1e3;
+ ok(!!D&&!D.error,'headless cycle completes',D&&D.error);ok(secs<240,'headless cycle within time budget',secs.toFixed(1)+'s');
+ const as=D&&D.latest?D.latest.assets:{};ok(Object.keys(as).length===3,'all 3 assets analysed',Object.keys(as).join(','));ok(D&&D.latest.errors.length===0,'no asset errors',D&&D.latest.errors.join('; '));
+ for(const s in as){const a=as[s];ok(['ST','MT','LT'].every(h=>fin(a.score[h])&&Math.abs(a.score[h])<=1),s+' scores finite and within [-1,1]',JSON.stringify(a.score));ok(fin(a.pUp)&&a.pUp>=0&&a.pUp<=100,s+' up-probability in 0..100',a.pUp);ok(!!(a.G&&a.G.ST&&a.G.MT),s+' G indicator present');ok(!!(a.advice&&a.advice.inv&&a.advice.trd),s+' advice present',a.advice&&a.advice.inv+' / '+a.advice.trd);ok(a.src&&a.src.spot==='binance',s+' priced from Binance when Binance answers',a.via)}
+ const bt=S.api.BT;for(const s in bt){for(const hz of['ST','MT']){const w=bt[s].wf&&bt[s].wf[hz];ok(!!w&&w.folds.length>=2,`${s} ${hz} walk-forward has folds`,w&&w.folds.length+' folds, score '+w.score);
+  if(w){let mono=true;for(let i=1;i<w.folds.length;i++)if(!(w.folds[i].s>w.folds[i-1].e))mono=false;ok(mono,`${s} ${hz} walk-forward test windows are sequential and non-overlapping`);ok(fin(w.all.p)&&w.all.p>=0&&w.all.p<=1,`${s} ${hz} significance p-value valid`,w.all.p.toFixed(3));ok(!(w.score>=65&&w.sig),`${s} ${hz} random-walk data is not rated reliable (overfitting guard)`,w.score+(w.sig?' sig':''))}}}
+ ok(D&&D.latest.cov&&D.latest.cov.n===3,'derivatives coverage exported for the server card',D&&JSON.stringify({deriv:D.latest.cov.deriv,fund:D.latest.cov.fund}));
+ const Wt=S.api.W;ok(['ST','MT','LT'].every(h=>('tflow' in Wt[h])&&!('cvd' in Wt[h])&&!('ptk' in Wt[h])&&!('vol' in Wt[h])),'overlapping flow inputs merged into one tflow factor');
+ for(const s in S.api.AN){const v=S.api.AN[s].comp.tflow;ok(fin(v)&&Math.abs(v)<=1,s+' tflow factor finite and within [-1,1]',fin(v)?v.toFixed(3):String(v))}
+ ok(D&&D.health&&D.health.wf&&Object.keys(D.health.wf).length===3,'health export present');
+ const bytes=JSON.stringify(D?D.cid1:{}).length;ok(bytes<4e6,'state size below browser limit',(bytes/1024).toFixed(0)+' KB');
+ const raw=series('BTCUSDT','1d',1000).map(S.api.pk),full=S.api.gInd(raw,null);let mx=0,where='';
+ for(const m of[700,850]){const tr=S.api.gInd(raw.slice(0,m),null);for(let i=210;i<m-12;i++){for(const k of['ST','MT','ST0','MT0']){const d=Math.abs((full.G[k][i]||0)-(tr.G[k][i]||0));if(d>mx){mx=d;where=k+'@'+i+'/'+m}}for(const hz of['ST','MT'])for(let q=0;q<8;q++){const d=Math.abs(full.C[hz][q][i]-tr.C[hz][q][i]);if(d>mx){mx=d;where=hz+' feature '+q+' @'+i+'/'+m}}}}
+ ok(mx<1e-9,'no look-ahead in G indicator and its 8 optional features',mx?('max diff '+mx.toExponential(2)+' at '+where):'identical');
+ const keep=S.api.ST_.rec,r=rng(7),rec=[];for(let i=0;i<320;i++){const mom=r()*2-1,book=r()*2-1,trend=r()*2-1,nm=.7*mom+.5*(r()*2-1);rec.push({s:'BTC',t:NOW-(320-i)*216e5,p:1,sc:0,atrp:.03,cp:{mom,book,trend},ev:{'48h':{ret:nm/10,hit:1,nm},'7d':{ret:nm/10,hit:1,nm}}})}
+ S.api.ST_.rec=rec;const F=S.api.fLearn();ok(F.hz.ST.adopt===true,'learned ST weights adopted when they beat defaults on held-out calls',F.hz.ST.champ&&('IC '+F.hz.ST.champ.ic.toFixed(2)+' -> '+F.hz.ST.chall.ic.toFixed(2)));
+ ok(F.M.ST.mom>1&&F.M.ST.mom>F.M.ST.book,'predictive component up-weighted, noise not',`mom x${F.M.ST.mom}, book x${F.M.ST.book}`);
+ for(const q of rec)q.ev['48h'].nm=r()*2-1;const F2=S.api.fLearn();ok(F2.hz.ST.adopt===false,'pure-noise outcomes keep default weights');S.api.ST_.rec=keep;S.api.fLearn();
+ const n0=S.E.win.__NOTES.length;S.api.CFG.alt={g:0};S.api.notify('test g','g');S.api.notify('test zone','zone');const nn=S.E.win.__NOTES.slice(n0).map(q=>q.cat).join(',');ok(nn==='zone','alert category filter respected',nn);S.api.CFG.alt={};
+ scn();const B=start('');for(let i=0;i<600&&!B.api.LASTOK;i++)await sleep(250);ok(!!B.api.LASTOK,'browser cycle completes');
+ let rerr=null;try{B.api.render()}catch(e){rerr=e.stack.split('\n').slice(0,3).join(' | ')}ok(!rerr,'full render without errors',rerr||('detail '+B.E.ELS.det.innerHTML.length+' chars'));
+ ok(/Walk-forward/.test(B.E.ELS.det.innerHTML),'walk-forward shown in G card');ok(/Self-learning scoring matrix|Scoring-weight learning/.test(B.E.ELS.pf.innerHTML),'learning block shown in model health');
+ ok(/prices from Binance/.test(B.E.ELS.det.innerHTML),'data source shown on the coin panel');
+
+ // ================= 2. Binance completely unavailable -> Coinbase =================
+ scn({binSpot:false,coinbase:true});const C2=await headless(),D2=C2.D,A2=D2&&D2.latest?D2.latest.assets:{};
+ ok(Object.keys(A2).length===3&&D2.latest.errors.length===0,'Binance down: all coins analysed from Coinbase',Object.values(A2).map(a=>a.src&&a.src.spot).join(','));
+ ok(Object.values(A2).every(a=>['ST','MT','LT'].every(h=>fin(a.score[h]))),'Binance down: scores finite');
+ const R2=C2.S.api.RAW.BTC;ok(R2&&R2.k1.length>=1500,'Coinbase: about 1,600 daily candles stitched from pages',R2&&R2.k1.length);
+ ok(R2&&R2.kw.every(k=>new Date(k.t).getUTCDay()===1&&k.t%864e5===0),'Coinbase: weekly candles built Monday-aligned from daily',R2&&R2.kw.length+' weeks');
+ ok(R2&&R2.k1.every((k,i,a)=>!i||k.t-a[i-1].t===864e5),'Coinbase: daily series has no gaps or duplicates');
+ const x2=C2.S.api.AN.BTC;ok(x2&&x2.noTk===true&&x2.comp.cvd==null&&x2.comp.tflow==null,'no taker split from Coinbase: flow inputs treated as missing, not as neutral');
+ ok(!!(C2.S.api.BT.BTC&&C2.S.api.BT.BTC.wf&&C2.S.api.BT.BTC.wf.MT),'walk-forward still runs on Coinbase history');
+ ok(D2.latest.cov.spotFb===3,'server card reports coins priced from a fallback exchange',D2.latest.cov.spotFb);
+
+ // ================= 3. Coinbase also down -> Kraken (720 bars max) =================
+ scn({binSpot:false,coinbase:451,kraken:true});const C3=await headless(),A3=C3.D&&C3.D.latest?C3.D.latest.assets:{};
+ ok(Object.values(A3).length===3&&Object.values(A3).every(a=>a.src.spot==='kraken'),'Binance and Coinbase down: Kraken answers',Object.values(A3).map(a=>a.src&&a.src.spot).join(','));
+ ok(Object.values(A3).every(a=>fin(a.score.ST)),'Kraken: scores finite');
+ ok((C3.S.api.MK.calls.coinbase||0)<=6,'circuit breaker pauses a blocked exchange quickly',`${C3.S.api.MK.calls.coinbase} Coinbase calls`);
+
+ // ================= 4. GitHub (US) server: only US-serving exchanges are asked =================
+ scn({binSpot:true,binFut:false,krakenf:true,bybit:true,okx:true,hl:true});const C4=await headless({__CID_ENV:{src:'github'}}),x4=C4.S.api.AN.BTC,M4=C4.S.api.MK;
+ ok(!M4.calls.bybit&&!M4.calls.okx&&!M4.calls.hl,'GitHub server never asks Bybit, OKX or Hyperliquid',JSON.stringify(M4.calls));
+ ok(x4&&x4.fz!=null&&x4.prem!=null&&x4.comp.fund!=null,'GitHub server: funding and premium from Kraken Futures',x4&&('funding z '+(x4.fz==null?'-':x4.fz.toFixed(2))+', premium '+(x4.prem==null?'-':x4.prem.toFixed(3))+'%'));
+ ok(C4.D.latest.cov.fund===3,'coverage counts funding for all coins',JSON.stringify({fund:C4.D.latest.cov.fund,oi:C4.D.latest.cov.oi}));
+ ok(x4&&x4.src.der.funding==='krakenf','data source recorded per input',x4&&JSON.stringify(x4.src.der));
+
+ // ================= 5. Device: Binance Futures blocked -> Bybit; Bybit blocked -> OKX =================
+ scn({binSpot:true,bybit:true});const C5=await headless(),x5=C5.S.api.AN.BTC;
+ ok(x5&&x5.oz!=null&&x5.gz!=null&&x5.fz!=null,'Bybit: funding, open-interest history and crowd long/short',x5&&`OI z ${x5.oz==null?'-':x5.oz.toFixed(2)}, crowd z ${x5.gz==null?'-':x5.gz.toFixed(2)}`);
+ scn({binSpot:true,bybit:403,okx:true});const C6=await headless(),x6=C6.S.api.AN.BTC;
+ ok(x6&&x6.pt7!=null&&x6.oz!=null&&x6.comp.tflow!=null,'Bybit blocked: OKX supplies taker flow, OI and long/short',x6&&`perp taker 7d ${x6.pt7==null?'-':(x6.pt7*100).toFixed(1)+'%'}`);
+ ok((C6.S.api.MK.calls.bybit||0)<=6,'blocked Bybit is paused after a few failures',`${C6.S.api.MK.calls.bybit} Bybit calls`);
+ scn({binSpot:true,hl:true});const C7=await headless(),x7=C7.S.api.AN.BTC;
+ ok(x7&&x7.fz!=null&&x7.prem!=null,'Hyperliquid: funding and premium as last resort');
+
+ // ================= 6. Encrypted sync across devices =================
+ scn();GH={};const iPad=start(''),iPhone=start(''),PASS='correct horse battery staple';
+ for(let i=0;i<600&&!iPad.api.LASTOK;i++)await sleep(100);
+ iPad.api.CFG.gh={repo:'me/cid',br:'main',tok:'T'};iPad.api.CFG.pos={BTC:{e:61000,sd:'L',t:NOW-5*864e5}};iPad.api.CFG.nt='cid-secret-topic';iPad.api.cfgSave();
+ await iPad.api.syEnable(PASS,'iPad',true);const file=GH['data/sync.json'],plain=file?B64D(file.content):'';
+ ok(iPad.api.SY.st==='ok'&&!!file,'iPad: settings saved to data/sync.json',iPad.api.SY.err||'');
+ ok(file&&!/61000|cid-secret-topic|"T"/.test(plain)&&/AES-256-GCM/.test(plain),'stored file is encrypted (no positions, topic or token readable)');
+ ok(Object.keys(GH).some(k=>k.startsWith('data/inbox/iPad-')),'iPad history handed to the server inbox');
+ iPhone.api.CFG.gh={repo:'me/cid',br:'main'};await iPhone.api.syJoin(PASS,'iPhone');
+ ok(iPhone.api.SY.st==='ok'&&iPhone.api.CFG.pos&&iPhone.api.CFG.pos.BTC&&iPhone.api.CFG.pos.BTC.e===61000,'iPhone joins: positions arrive',iPhone.api.SY.err||'');
+ ok(iPhone.api.CFG.gh.tok==='T'&&iPhone.api.CFG.nt==='cid-secret-topic','iPhone joins: token and alert topic arrive (only passphrase needed)');
+ iPhone.api.CFG.pos.ETH={e:2500,sd:'L',t:NOW};iPhone.api.cfgSave();await sleep(20);await iPhone.api.syncNow();await iPad.api.syncNow();
+ ok(iPad.api.CFG.pos.ETH&&iPad.api.CFG.pos.ETH.e===2500&&iPad.api.CFG.pos.BTC.e===61000,'change on iPhone reaches iPad, nothing else lost');
+ iPad.api.CFG.nt='new-topic';iPad.api.cfgSave();await sleep(20);await iPad.api.syncNow();await iPhone.api.syncNow();
+ ok(iPhone.api.CFG.nt==='new-topic'&&iPhone.api.CFG.pos.ETH.e===2500,'newest change wins per setting');
+ const bad=start('');bad.api.CFG.gh={repo:'me/cid',br:'main'};await bad.api.syJoin('wrong passphrase!!','x');
+ ok(bad.api.SY.st==='error'&&/wrong/.test(bad.api.SY.err)&&!bad.api.CFG.pos,'wrong passphrase is rejected and changes nothing',bad.api.SY.err);
+ // server reads the encrypted settings with CID_SYNC_KEY and merges the inbox
+ const inbox=Object.keys(GH).filter(k=>k.startsWith('data/inbox/')).map(k=>JSON.parse(B64D(GH[k].content)));
+ inbox.push({st:{rec:[{s:'BTC',t:NOW-30*864e5,p:50000,sc:.3,atrp:.03,ev:{},tag:'from-device'}]}});
+ const C8=await headless({__CID_ENV:{src:'github',key:PASS},__CID_INBOX:inbox}),D8=C8.D;
+ ok(D8&&D8.latest.sync&&D8.latest.sync.keys&&D8.latest.sync.keys.includes('pos'),'server applies synced positions with CID_SYNC_KEY',D8&&JSON.stringify(D8.latest.sync));
+ ok(C8.S.api.CFG.pos&&C8.S.api.CFG.pos.ETH&&C8.S.api.CFG.pos.ETH.e===2500,'server sees the same positions as the devices');
+ ok(D8&&D8.cid1.rec.some(r=>r.tag==='from-device'),'device history merged into the shared server state');
+ const C9=await headless({__CID_ENV:{src:'github',key:'not the key at all'}});
+ ok(C9.D&&C9.D.latest.sync&&/wrong/.test(C9.D.latest.sync.error||''),'wrong CID_SYNC_KEY is reported, run still completes');
+
+ // ================= 7. workflow installer =================
+ GH['setup/workflows/loop.yml']={content:B64E('name: Server loop\n'),sha:'w1'};GH['setup/workflows/test.yml']={content:B64E('name: Tests\n'),sha:'w2'};
+ const r1=await iPad.api.ghWorkflows(),r2=await iPad.api.ghWorkflows();
+ ok(GH['.github/workflows/loop.yml']&&B64D(GH['.github/workflows/loop.yml'].content)==='name: Server loop\n'&&/installed/.test(r1),'dashboard installs the workflows into .github/workflows',r1);
+ ok(/up to date/.test(r2)&&!/installed|updated/.test(r2),'second run finds them up to date',r2);
+ GH['setup/workflows/loop.yml']={content:B64E('name: Server loop v2\n'),sha:'w3'};const r3=await iPad.api.ghWorkflows();
+ ok(/loop.yml updated/.test(r3)&&B64D(GH['.github/workflows/loop.yml'].content)==='name: Server loop v2\n','changed workflow is updated in place',r3);
+ await sleep(300);return{FAIL,RES}}
+
+setTimeout(()=>{console.error('FAIL test suite timed out');process.exit(1)},290000).unref();
+runTests().then(r=>{console.log(r.RES.join('\n'));console.log(r.FAIL?`\n${r.FAIL} TEST(S) FAILED`:`\nALL ${r.RES.length} TESTS PASSED`);
+const sf=process.env.GITHUB_STEP_SUMMARY;if(sf)try{fs.appendFileSync(sf,`### Engine tests: ${r.FAIL?r.FAIL+' failed':'all '+r.RES.length+' passed'}\n\n`+r.RES.filter(x=>x.startsWith('FAIL')).map(x=>'- '+x).join('\n')+'\n')}catch(e){}
+process.exit(r.FAIL?1:0)}).catch(e=>{console.error('FAIL',e&&e.stack||e);process.exit(1)});
