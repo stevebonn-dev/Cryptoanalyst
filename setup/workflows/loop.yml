@@ -14,6 +14,7 @@
 #
 # Secrets (Settings -> Secrets and variables -> Actions -> Secrets), all optional:
 #   NTFY_TOPIC, NTFY_TOKEN, TELEGRAM_TOKEN, TELEGRAM_CHAT_ID
+#   X_BEARER_TOKEN  X API bearer token for the X feed tab (pay-per-use; the loop reads only new posts)
 #   CID_SYNC_KEY  your device-sync passphrase: the server then uses your synced coins, positions and alert choices
 # Variables (same page -> Variables tab), all optional:
 #   DIGEST_HOUR (default 8, "off" to disable), DIGEST_TZ (default Europe/Berlin), DASHBOARD_URL
@@ -37,6 +38,10 @@ on:
         description: "Run even if your own server is active"
         type: boolean
         default: false
+      feed_only:
+        description: "Only refresh the X feed (quick)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write                  # commit data/
@@ -52,6 +57,7 @@ env:
   TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
   TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
   CID_SYNC_KEY: ${{ secrets.CID_SYNC_KEY }}
+  X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
   DIGEST_HOUR: ${{ vars.DIGEST_HOUR || '8' }}
   DIGEST_TZ: ${{ vars.DIGEST_TZ || 'Europe/Berlin' }}
   DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
@@ -74,8 +80,12 @@ jobs:
         if: ${{ inputs.test_alert }}
         run: python run.py --test-alert
 
+      - name: Refresh X feed only
+        if: ${{ inputs.feed_only }}
+        run: python run.py --feed-only
+
       - name: Check that the installed workflows match setup/workflows
-        if: ${{ !inputs.test_alert }}
+        if: ${{ !inputs.test_alert && !inputs.feed_only }}
         run: |
           stale=""
           for f in loop.yml test.yml; do
@@ -88,7 +98,7 @@ jobs:
 
       - name: Skip while your own server is active
         id: gate
-        if: ${{ !inputs.test_alert }}
+        if: ${{ !inputs.test_alert && !inputs.feed_only }}
         env:
           FORCE: ${{ inputs.force }}
         run: |
@@ -115,36 +125,36 @@ jobs:
           EOF
 
       - name: Set up Node
-        if: ${{ !inputs.test_alert && steps.gate.outputs.skip != 'true' }}
+        if: ${{ !inputs.test_alert && !inputs.feed_only && steps.gate.outputs.skip != 'true' }}
         uses: actions/setup-node@v4
         with:
           node-version: "20"
 
       - name: Engine self-test (synthetic data, no network)
-        if: ${{ !inputs.test_alert && steps.gate.outputs.skip != 'true' }}
+        if: ${{ !inputs.test_alert && !inputs.feed_only && steps.gate.outputs.skip != 'true' }}
         run: node tests/engine_test.js
 
       - name: Install Python packages
-        if: ${{ !inputs.test_alert && steps.gate.outputs.skip != 'true' }}
+        if: ${{ !inputs.test_alert && !inputs.feed_only && steps.gate.outputs.skip != 'true' }}
         run: pip install -r requirements.txt
 
       - name: Cache headless browser
-        if: ${{ !inputs.test_alert && steps.gate.outputs.skip != 'true' }}
+        if: ${{ !inputs.test_alert && !inputs.feed_only && steps.gate.outputs.skip != 'true' }}
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
 
       - name: Install headless Chromium
-        if: ${{ !inputs.test_alert && steps.gate.outputs.skip != 'true' }}
+        if: ${{ !inputs.test_alert && !inputs.feed_only && steps.gate.outputs.skip != 'true' }}
         run: python -m playwright install --with-deps chromium
 
       - name: Run analysis cycle
-        if: ${{ !inputs.test_alert && steps.gate.outputs.skip != 'true' }}
+        if: ${{ !inputs.test_alert && !inputs.feed_only && steps.gate.outputs.skip != 'true' }}
         run: python run.py ${{ inputs.dry_run && '--dry-run' || '' }}
 
       - name: Commit data
-        if: ${{ !inputs.test_alert && steps.gate.outputs.skip != 'true' }}
+        if: ${{ !inputs.test_alert && (inputs.feed_only || steps.gate.outputs.skip != 'true') }}
         id: commit
         run: |
           git config user.name  "cid-server-loop"

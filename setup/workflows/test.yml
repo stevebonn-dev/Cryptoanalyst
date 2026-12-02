@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Engine tests (fallback exchanges, sync, no look-ahead, walk-forward, learning, alerts, render)
+      - name: Engine tests (action matrix, reports, crosshair, X feed, fallbacks, sync, no look-ahead, learning)
         run: node tests/engine_test.js
       - name: run.py compiles and starts
         run: |
