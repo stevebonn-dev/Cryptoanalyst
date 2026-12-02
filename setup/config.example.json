@@ -1,0 +1,66 @@
+{
+  "assets": [
+    [
+      "BTC",
+      "Bitcoin",
+      0.08
+    ],
+    [
+      "ETH",
+      "Ethereum",
+      0.08
+    ],
+    [
+      "SOL",
+      "Solana",
+      0.12
+    ],
+    [
+      "XRP",
+      "XRP",
+      0.12
+    ],
+    [
+      "ONDO",
+      "Ondo",
+      0.12
+    ],
+    [
+      "SUI",
+      "Sui",
+      0.12
+    ],
+    [
+      "SEI",
+      "Sei",
+      0.12
+    ],
+    [
+      "HBAR",
+      "Hedera",
+      0.12
+    ]
+  ],
+  "fib": "auto",
+  "pfInit": 10000,
+  "events": [
+    "2026-12-09|FOMC rate decision",
+    "2027-01-27|FOMC rate decision",
+    "2027-03-17|FOMC rate decision",
+    "2027-04-28|FOMC rate decision",
+    "2027-06-09|FOMC rate decision",
+    "2027-07-28|FOMC rate decision",
+    "2027-09-15|FOMC rate decision",
+    "2027-10-27|FOMC rate decision",
+    "2027-12-08|FOMC rate decision"
+  ],
+  "alerts": {
+    "zone": 1,
+    "g": 1,
+    "adv": 1,
+    "pos": 1,
+    "pat": 0,
+    "sfp": 1,
+    "health": 1
+  }
+}
