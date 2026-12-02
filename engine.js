@@ -1,4 +1,4 @@
-/* Crypto Intelligence Dashboard - engine.js (v6.1)
+/* Crypto Intelligence Dashboard - engine.js (v6.2)
  * Models, data and learning. No rendering: everything here also runs headless on the server (run.py).
  *   Data        Binance spot/futures fetch + caching, free on-chain/market context, liquidation & trade streams
  *   Scoring     analyze(): ST/MT/LT composite (W matrix; tflow = merged taker-flow factor), confidence, zones
@@ -8,7 +8,7 @@
  *   Advice      recs, advCompute, posAct, pfUpdate/pfReplay (paper portfolio follows the action matrix)
  *   Matrix      mxCore (backtestable trend/momentum per horizon), mxPoint (live), mxBacktest, mxRefresh/mxTune (loop)
  *   X feed      xfLoad/xfPosts/xfRefresh (data/xfeed.json written by the server loop)
- *   Detectors   patDetect (wedges/triangles/flags), sfpScan (failed auctions), ofSig/ofCall (order flow)
+ *   Detectors   patDetect (wedges/triangles/flags/trend channels, breakout-retest-held/failed), patBTAll (track record), sfpScan (failed auctions), ofSig/ofCall (order flow)
  *   Data        sp()/fu() ask Binance first, then the fallback exchanges in markets.js (loaded before this file)
  *   Sync        syncNow/syEnable/syJoin: encrypted settings in data/sync.json; syInbox: device history to the server
  *   Alerts      notify(m,cat) -> window.__NOTES (+ uiNotify hook in ui.js when present)
@@ -289,7 +289,7 @@ function analyze(a,R,tf,bias){
     if(x!=null&&y!=null)votes.push(x>y?1:0)
   });
   const hi=Math.max(...D.map(k=>k.h)),dd=p/hi-1,mom=th(ret7/(atrp*2.6));
-  const comp={trend:votes.length?mean(votes)*2-1:null,mom,cvd:noTk?null:th(c7*8),tflow:noTk?(pt7==null?null:th(pt7*8)):tflowOf(c7,pt7,VOLM[a.s]&&VOLM[a.s].m),fund:fz==null?null:-th(fz/2),oi:oz==null?null:th(oz/2)*Math.sign(mom)*.6,book:th(imb*3),flow:nfz===undefined?undefined:nfz==null?null:-th(nfz/2),top:topr==null?null:th(lg(topr)*2),crowd:gz==null?null:-th(gz/2),ctx:ctxScore(a),chain:chainScore(a),mvrv:mvrvScore(a),basis:R.pm&&+R.pm.indexPrice?-th(((+R.pm.markPrice/+R.pm.indexPrice-1)*100-.03)/.1):undefined,q200:LTQ[a.s]&&LTQ[a.s].pct!=null?(th((.5-LTQ[a.s].pct)*3)+th((.5-LTQ[a.s].qpos)*3))/2*Math.min(1,Math.sqrt(LTQ[a.s].n/200)):undefined,vol:VOLM[a.s]&&VOLM[a.s].m?th(VOLM[a.s].m.cvd.s7/((VOLM[a.s].m.spot.a7*7)||1)*6)*(VOLM[a.s].m.rv>1.3?1:VOLM[a.s].m.rv>.9?.6:.3):undefined,lev:VOLM[a.s]&&VOLM[a.s].m&&VOLM[a.s].m.ratio?-th((VOLM[a.s].m.ratio.a7/(VOLM[a.s].m.ratio.a30||1)-1)*1.5)*Math.sign(ret7)*.5:undefined,sfp4:SFPD[a.s]?(sfpScore((SFPD[a.s].res['4h']||{}).now)||0):undefined,sfph:SFPD[a.s]?(sfpScore((SFPD[a.s].res['1h']||{}).now)||0):undefined,sfp1:SFPD[a.s]?(sfpScore((SFPD[a.s].res['1d']||{}).now)||0):undefined,pat4:PAT[a.s]?(patScore(patBest(a.s,'4h'))||0):undefined,pat1:PAT[a.s]?(patScore(patBest(a.s,'1d'))||0):undefined,ptk:pt7==null?null:th(pt7*8),val:vpos==null?null:(q_=>(1-q_)*(-.4*vpos)+q_*th(vpos*1.5))(1/(1+Math.exp(-(Math.abs(vpos)-.5)*12))),vw:vww==null?null:th((p-vww)/(atr*2)),avw:avw==null?null:th((p-avw)/(atr*4))};
+  const comp={trend:votes.length?mean(votes)*2-1:null,mom,cvd:noTk?null:th(c7*8),tflow:noTk?(pt7==null?null:th(pt7*8)):tflowOf(c7,pt7,VOLM[a.s]&&VOLM[a.s].m),fund:fz==null?null:-th(fz/2),oi:oz==null?null:th(oz/2)*Math.sign(mom)*.6,book:th(imb*3),flow:nfz===undefined?undefined:nfz==null?null:-th(nfz/2),top:topr==null?null:th(lg(topr)*2),crowd:gz==null?null:-th(gz/2),ctx:ctxScore(a),chain:chainScore(a),mvrv:mvrvScore(a),basis:R.pm&&+R.pm.indexPrice?-th(((+R.pm.markPrice/+R.pm.indexPrice-1)*100-.03)/.1):undefined,q200:LTQ[a.s]&&LTQ[a.s].pct!=null?(th((.5-LTQ[a.s].pct)*3)+th((.5-LTQ[a.s].qpos)*3))/2*Math.min(1,Math.sqrt(LTQ[a.s].n/200)):undefined,vol:VOLM[a.s]&&VOLM[a.s].m?th(VOLM[a.s].m.cvd.s7/((VOLM[a.s].m.spot.a7*7)||1)*6)*(VOLM[a.s].m.rv>1.3?1:VOLM[a.s].m.rv>.9?.6:.3):undefined,lev:VOLM[a.s]&&VOLM[a.s].m&&VOLM[a.s].m.ratio?-th((VOLM[a.s].m.ratio.a7/(VOLM[a.s].m.ratio.a30||1)-1)*1.5)*Math.sign(ret7)*.5:undefined,sfp4:SFPD[a.s]?(sfpScore((SFPD[a.s].res['4h']||{}).now)||0):undefined,sfph:SFPD[a.s]?(sfpScore((SFPD[a.s].res['1h']||{}).now)||0):undefined,sfp1:SFPD[a.s]?(sfpScore((SFPD[a.s].res['1d']||{}).now)||0):undefined,pat4:PAT[a.s]?(patLive(patBest(a.s,'4h'),'4h')||0):undefined,pat1:PAT[a.s]?(patLive(patBest(a.s,'1d'),'1d')||0):undefined,ptk:pt7==null?null:th(pt7*8),val:vpos==null?null:(q_=>(1-q_)*(-.4*vpos)+q_*th(vpos*1.5))(1/(1+Math.exp(-(Math.abs(vpos)-.5)*12))),vw:vww==null?null:th((p-vww)/(atr*2)),avw:avw==null?null:th((p-avw)/(atr*4))};
   const sc=(w,hz)=>{
     const M=(ST_.fl&&ST_.fl.M&&ST_.fl.M[hz])||{},mw=k=>w[k]*(M[k]!=null?M[k]:1),ks=Object.keys(w).filter(k=>comp[k]!==undefined),av=ks.filter(k=>comp[k]!=null&&isFinite(comp[k])),wA=sum(av.map(mw)),wT=sum(ks.map(mw));
     return wA?sum(av.map(k=>mw(k)*comp[k]))/wA*Math.sqrt(wA/wT)*Math.min(1,sum(ks.map(k=>w[k]))):0
@@ -308,7 +308,7 @@ function analyze(a,R,tf,bias){
   };
   const cf={ST:conf('ST',0),MT:conf('MT',3),LT:conf('LT',6)};
   const gs=(GX[a.s]&&GX[a.s].ST&&GX[a.s].ST.g)||0,pUp0=Math.round(100/(1+Math.exp(-2.6*(.5*s.ST+.3*s.MT+.2*gs*gRel(a.s,'ST'))))),pUp=pupCal(pUp0);
-  const H30=D.slice(-30),H90=D.slice(-90),cand=[['50 MWA',m[50]],['100 MWA',m[100]],['200 MWA',m[200]],['30d high',Math.max(...H30.map(k=>k.h))],['30d low',Math.min(...H30.map(k=>k.l))],['90d high',Math.max(...H90.map(k=>k.h))],['90d low',Math.min(...H90.map(k=>k.l))],['Sell wall',aw[0]],['Buy wall',bw[0]],['+1.5 ATR',p+1.5*atr],['−1.5 ATR',p-1.5*atr],...(SFPX[a.s]||[]).filter(q=>q.kind==='nPOC').map(q=>['nPOC',q.price]),...[patBest(a.s,'4h'),patBest(a.s,'1d')].filter(q=>q&&q.quality>=55&&['about','breakout','retest'].includes(q.state)).flatMap(q=>[['Pattern level '+q.tf,q.level],['Pattern target '+q.tf,q.target],['Pattern stop '+q.tf,q.stop]]),['VWAP W',vww],['aVWAP 90d',avw],['POC 30d',vp30&&vp30.poc],['VAL 30d',vp30&&vp30.val],['VAH 30d',vp30&&vp30.vah],['POC 90d',vp90&&vp90.poc],['VAL 90d',vp90&&vp90.val],['VAH 90d',vp90&&vp90.vah],...(fibOn?fibL.map(q=>[q.l,q.v]):[])].filter(x=>x[1]!=null).map(([l,v])=>({l,v}));
+  const H30=D.slice(-30),H90=D.slice(-90),cand=[['50 MWA',m[50]],['100 MWA',m[100]],['200 MWA',m[200]],['30d high',Math.max(...H30.map(k=>k.h))],['30d low',Math.min(...H30.map(k=>k.l))],['90d high',Math.max(...H90.map(k=>k.h))],['90d low',Math.min(...H90.map(k=>k.l))],['Sell wall',aw[0]],['Buy wall',bw[0]],['+1.5 ATR',p+1.5*atr],['−1.5 ATR',p-1.5*atr],...(SFPX[a.s]||[]).filter(q=>q.kind==='nPOC').map(q=>['nPOC',q.price]),...[patBest(a.s,'4h'),patBest(a.s,'1d')].filter(q=>q&&q.quality>=55&&['about','breakout','retest','held','lower','upper'].includes(q.state)).flatMap(q=>[['Pattern level '+q.tf,q.level],['Pattern target '+q.tf,q.target],['Pattern stop '+q.tf,q.stop]]),['VWAP W',vww],['aVWAP 90d',avw],['POC 30d',vp30&&vp30.poc],['VAL 30d',vp30&&vp30.val],['VAH 30d',vp30&&vp30.vah],['POC 90d',vp90&&vp90.poc],['VAL 90d',vp90&&vp90.val],['VAH 90d',vp90&&vp90.vah],...(fibOn?fibL.map(q=>[q.l,q.v]):[])].filter(x=>x[1]!=null).map(([l,v])=>({l,v}));
   const ded=L=>L.filter((x,i)=>L.findIndex(y=>Math.abs(y.v/x.v-1)<.005)===i);
   const sup=ded(cand.filter(x=>x.v<p*.996).sort((x,y)=>y.v-x.v)),res=ded(cand.filter(x=>x.v>p*1.004).sort((x,y)=>x.v-y.v));
   const chg=+R.t.priceChangePercent;
@@ -912,7 +912,7 @@ function hExp(){
   return{wf,brier:cs?cs.brier:null,nCal:cs?cs.n:0,fl:F.hz||null,pfA:sA?sA.ret:null,pfH:sH?sH.ret:null,pfDays:sA?sA.days:null,mx:mxh}
 }
 // ===== phone alerts =====
-const ALC={zone:'Zone entries (support / resistance)',g:'G indicator BUY / SELL',adv:'Advisor changes',pos:'Your positions',pat:'Chart patterns',sfp:'SFP failed auctions',health:'Model health warnings'},altOn=c=>!CFG.alt||CFG.alt[c]!==0;
+const ALC={zone:'Zone entries (support / resistance)',g:'G indicator BUY / SELL',adv:'Advisor changes',pos:'Your positions',pat:'Chart patterns (breakouts, retests held or failed, channel touches)',sfp:'SFP failed auctions',health:'Model health warnings'},altOn=c=>!CFG.alt||CFG.alt[c]!==0;
 function ntfyPush(m,cat,test){
   const t=(CFG.nt||'').trim();
   if(!t)return Promise.resolve(false);
@@ -1402,8 +1402,16 @@ function ofCall(x,F,SG,fv,X_){
   const txt=act.includes('BUY')?`Look to buy pullbacks into ${f(S1)}; invalid below ${f(S1-.5*x.atr)}; first target ${f(R1)}.${sm}`:act.includes('SELL')?`Sell or trim into bounces toward ${f(R1)}; invalid above ${f(R1+.5*x.atr)}; first target ${f(S1)}.${sm}`:'Flow is mixed or unconfirmed: wait until delta, tape, depth and higher timeframes agree.';
   return{score,act,conf,why,txt,grade,verified:ver,agree,fams,near,p}
 }
-// ===== chart patterns: wedges, triangles, flags =====
-const PAT={},PATM={},PATV={},PSL={forming:'forming',about:'about to break',breakout:'broke out',retest:'retesting the break',failed:'breakout failed'};
+// ===== chart patterns: wedges, triangles, flags and trend channels (v6.2) =====
+// Lines are fitted through confirmed swing points only (3 bars on each side), so a pattern never uses a future bar.
+// States: forming · about (pressing a line) · breakout · retest · held (the retest held and price moved on) ·
+// failed (back inside; after a retest = "retest failed"). Channels add lower / upper / inside (position in the channel).
+const PAT={},PATM={},PATV={},PSL={forming:'forming',about:'about to break',breakout:'broke out',retest:'retesting the break',held:'retest held',failed:'breakout failed',lower:'at channel support',upper:'at channel resistance',inside:'inside the channel'};
+const patLbl=p=>p?(p.state==='failed'&&p.rt!=null?'retest failed':PSL[p.state]||p.state):'';
+const patFam=p=>p.kind==='flag'?'flag':p.kind==='channel'?'channel':/wedge/i.test(p.name)?'wedge':'triangle';
+const PFAM={wedge:'wedges',triangle:'triangles',flag:'flags',channel:'channels',all:'all patterns'};
+const PEVN={breakout:'breakouts',held:'retests that held',rfail:'failed retests',bfail:'failed breakouts',lower:'touches of channel support',upper:'touches of channel resistance'};
+const TFL={'1h':'1-hour','4h':'4-hour','1d':'daily','1w':'weekly'};
 function patFit(P){
   const n=P.length,mi=sum(P.map(p=>p.i))/n,mv=sum(P.map(p=>p.v))/n;
   let sxx=0,sxy=0;
@@ -1414,8 +1422,8 @@ function patFit(P){
   const sl=sxx?sxy/sxx:0,ic=mv-sl*mi,sst=sum(P.map(p=>(p.v-mv)**2)),sse=sum(P.map(p=>(p.v-(ic+sl*p.i))**2));
   return{sl,ic,r2:sst?1-sse/sst:0,mad:mean(P.map(p=>Math.abs(p.v-(ic+sl*p.i))))}
 }
+// Break, retest and outcome of a pattern whose last swing point is at `end`; C[ci] is the last complete bar.
 function patState(C,a,U,Lw,end,ci){
-  const av=mean(C.slice(-20).map(k=>k.v))||1;
   let bi=-1,dB=0;
   for(let i=Math.max(end+1,ci-14);i<=ci;i++){
     const c=C[i].c;
@@ -1431,23 +1439,46 @@ function patState(C,a,U,Lw,end,ci){
     }
   }
   if(bi<0){
-    const dU=U(ci)-C[ci].c,dL=C[ci].c-Lw(ci);
-    return{state:Math.min(dU,dL)<.35*a?'about':'forming',dirB:0,near:dU<dL?1:-1}
+    const c=C[ci].c,dU=U(ci)-c,dL=c-Lw(ci);
+    if(dU<-.25*a||dL<-.25*a)return{state:'expired',dirB:0,ev:[]};
+    return{state:Math.min(dU,dL)<.35*a?'about':'forming',dirB:0,near:dU<dL?1:-1,ev:[]}
   }
-  const ln=i=>dB>0?U(i):Lw(i),vb=mean(C.slice(Math.max(0,bi-20),bi).map(k=>k.v))||av,volOK=C[bi].v>=1.2*vb,age=ci-bi,cc=C[ci].c;
-  if(dB>0?cc<ln(ci)-.25*a:cc>ln(ci)+.25*a)return{state:'failed',dirB:dB,bi,age,volOK};
-  let rt=-1;
+  const ln=i=>dB>0?U(i):Lw(i),vb=mean(C.slice(Math.max(0,bi-20),bi).map(k=>k.v))||1,volOK=C[bi].v>=1.2*vb,age=ci-bi,ev=[{i:bi,k:'B',v:ln(bi)}],out=j=>dB>0?C[j].c<ln(j)-.25*a:C[j].c>ln(j)+.25*a;
+  let rt=-1,hd=-1;
   for(let j=bi+1;j<=ci;j++){
-    const hit=dB>0?C[j].l<=ln(j)+.4*a&&C[j].c>=ln(j)-.1*a:C[j].h>=ln(j)-.4*a&&C[j].c<=ln(j)+.1*a;
-    if(hit)rt=j
+    if(out(j))break;
+    if(dB>0?C[j].l<=ln(j)+.5*a&&C[j].c>=ln(j)-.15*a:C[j].h>=ln(j)-.5*a&&C[j].c<=ln(j)+.15*a){
+      rt=j;
+      break
+    }
   }
-  if(rt>=0&&ci-rt<=5)return{state:'retest',dirB:dB,bi,age,volOK,rt};
-  return{state:'breakout',dirB:dB,bi,age,volOK}
+  if(rt>=0){
+    ev.push({i:rt,k:'R',v:ln(rt)});
+    for(let j=rt+1;j<=ci;j++){
+      if(out(j))break;
+      if(dB>0?C[j].c>Math.max(ln(j)+.75*a,C[bi].c):C[j].c<Math.min(ln(j)-.75*a,C[bi].c)){
+        hd=j;
+        break
+      }
+    }
+  }
+  if(hd>=0)ev.push({i:hd,k:'H',v:C[hd].c});
+  if(out(ci)){
+    let fi=ci;
+    while(fi>bi+1&&out(fi-1))fi--;
+    ev.push({i:fi,k:'F',v:C[fi].c});
+    return{state:'failed',dirB:dB,bi,age,volOK,rt:rt>=0&&rt<fi?rt:null,hd:hd>=0?hd:null,ev}
+  }
+  if(hd>=0)return{state:'held',dirB:dB,bi,age,volOK,rt,hd,ev};
+  if(rt>=0&&ci-rt<=5)return{state:'retest',dirB:dB,bi,age,volOK,rt,hd:null,ev};
+  return{state:'breakout',dirB:dB,bi,age,volOK,rt:rt>=0?rt:null,hd:null,ev}
 }
 function patDetect(F){
   const n=F.length;
   if(n<45)return[];
   const C=F.slice(0,-1),m=C.length,ci=m-1,tr=C.map((k,i)=>i?Math.max(k.h-k.l,Math.abs(k.h-C[i-1].c),Math.abs(k.l-C[i-1].c)):k.h-k.l),a=mean(tr.slice(-14))||1e-9,out=[];
+  // volatility at the bar where a pattern ends: later bars (the breakout move itself) must not reshape the pattern
+  const atrAt=e=>mean(tr.slice(Math.max(1,e-13),e+1))||a;
   const W=Math.min(m,160),b0=m-W,K=3,hi=[],lo=[];
   for(let i=b0+K;i<m-K;i++){
     let ph=true,pl=true;
@@ -1458,13 +1489,18 @@ function patDetect(F){
     if(ph)hi.push({i,v:C[i].h});
     if(pl)lo.push({i,v:C[i].l})
   }
-  const Hs=hi.slice(-4),Ls=lo.slice(-4);
+  // ---- wedges and triangles: two converging lines through the last 3-4 swing highs and lows
+  // The newest 1-2 swing points may belong to the move after a breakout, so older sets are tried too (newest first).
+  const DROPS=[[0,0],[1,0],[0,1],[1,1],[2,0],[0,2],[2,1],[1,2],[2,2]];
+  wedge:for(const[dh,dl]of DROPS){
+  const Hs=hi.slice(Math.max(0,hi.length-dh-4),hi.length-dh),Ls=lo.slice(Math.max(0,lo.length-dl-4),lo.length-dl);
   if(Hs.length>=3&&Ls.length>=3&&Hs.length+Ls.length>=7){
     const st=Math.min(Hs[0].i,Ls[0].i),en=Math.max(Hs[Hs.length-1].i,Ls[Ls.length-1].i),span=en-st;
     if(span>=20&&span<=120){
+      const a=atrAt(en);
       const fu=patFit(Hs),fl=patFit(Ls),U=i=>fu.ic+fu.sl*i,Lw=i=>fl.ic+fl.sl*i,su=fu.sl/a,sl=fl.sl/a,g0=U(st)-Lw(st),gE=U(ci)-Lw(ci),fl_=.02;
       let ins=0,cnt=0;
-      for(let i=st;i<=ci-3;i++){
+      for(let i=st;i<=en;i++){
         cnt++;
         if(C[i].h<=U(i)+.25*a&&C[i].l>=Lw(i)-.25*a)ins++
       }
@@ -1487,67 +1523,260 @@ function patDetect(F){
         bias=-1
       }
       if(name&&okL(fu,su)&&okL(fl,sl)&&frac>=.93&&g0>=3*a&&conv>0&&conv<.85){
-        const S=patState(C,a,U,Lw,en,ci),tch=Math.min(4,Hs.length)+Math.min(4,Ls.length),fit=1-cl_((fu.mad+fl.mad)/2/(.35*a),0,1),t3=Math.max(2,Math.ceil(span/3)),v1=mean(C.slice(st,st+t3).map(k=>k.v)),v3=mean(C.slice(en-t3,en+1).map(k=>k.v)),vc=v1?cl_(1-v3/v1,0,.4)/.4:0;
-        const quality=Math.round(30*tch/8+25*fit+15*frac+10*cl_((1-conv)/.5,0,1)+(span>=15&&span<=80?10:5)+10*vc),dir=S.dirB||(bias||S.near||1),lvl=S.bi!=null?(S.dirB>0?U(S.bi):Lw(S.bi)):(dir>0?U(ci):Lw(ci));
-        out.push({name,kind:'wedge',bias,quality,state:S.state,dirB:S.dirB||0,age:S.age,volOK:S.volOK,level:lvl,target:lvl+dir*g0,stop:dir>0?Lw(ci)-.25*a:U(ci)+.25*a,U:{i0:st,v0:U(st),i1:ci,v1:U(ci)},L:{i0:st,v0:Lw(st),i1:ci,v1:Lw(ci)},bi:S.bi,rt:S.rt,bp:S.bi!=null?(S.dirB>0?U(S.bi):Lw(S.bi)):null,apex:gE>0&&g0>gE?Math.round(gE/((g0-gE)/(ci-st))):null})
+        const S=patState(C,a,U,Lw,en,ci);
+        // a fit that uses swing points from after the break describes the breakout move, not the pattern: try older points
+        if(S.bi!=null&&S.bi<=en)continue wedge;
+        if(S.state!=='expired'){
+          const tch=Math.min(4,Hs.length)+Math.min(4,Ls.length),fit=1-cl_((fu.mad+fl.mad)/2/(.35*a),0,1),t3=Math.max(2,Math.ceil(span/3)),v1=mean(C.slice(st,st+t3).map(k=>k.v)),v3=mean(C.slice(en-t3,en+1).map(k=>k.v)),vc=v1?cl_(1-v3/v1,0,.4)/.4:0;
+          const quality=Math.round(30*tch/8+25*fit+15*frac+10*cl_((1-conv)/.5,0,1)+(span>=15&&span<=80?10:5)+10*vc),dir=S.dirB||(bias||S.near||1),lvl=S.bi!=null?(S.dirB>0?U(S.bi):Lw(S.bi)):(dir>0?U(ci):Lw(ci));
+          out.push({name,kind:'wedge',bias,quality,state:S.state,dirB:S.dirB||0,age:S.age,volOK:S.volOK,level:lvl,target:lvl+dir*g0,stop:dir>0?Lw(ci)-.25*a:U(ci)+.25*a,U:{i0:st,v0:U(st),i1:ci,v1:U(ci)},L:{i0:st,v0:Lw(st),i1:ci,v1:Lw(ci)},bi:S.bi,rt:S.rt,hd:S.hd,ev:S.ev||[],bp:S.bi!=null?(S.dirB>0?U(S.bi):Lw(S.bi)):null,apex:gE>0&&g0>gE?Math.round(gE/((g0-gE)/(ci-st))):null});
+          break wedge
+        }
       }
     }
   }
-  for(const dir of[1,-1]){
-    const fromI=Math.max(0,m-30),toI=m-5;
-    if(toI<=fromI+3)continue;
-    let b=fromI;
-    for(let i=fromI;i<=toI;i++){
-      if(dir>0?C[i].h>C[b].h:C[i].l<C[b].l)b=i
-    }
-    const a0=Math.max(0,b-15),a1=b-3;
-    if(a1<=a0)continue;
-    let p0=a0;
-    for(let i=a0;i<=a1;i++){
-      if(dir>0?C[i].l<C[p0].l:C[i].h>C[p0].h)p0=i
-    }
-    const pole=dir>0?C[b].h-C[p0].l:C[p0].h-C[b].l,fe=ci-2;
-    if(pole<3.5*a||fe-b<4||fe-b>25)continue;
-    const Hp=[],Lp=[];
-    for(let i=b+1;i<=fe;i++){
-      Hp.push({i,v:C[i].h});
-      Lp.push({i,v:C[i].l})
-    }
-    const fu=patFit(Hp),fl=patFit(Lp),U=i=>fu.ic+fu.sl*i,Lw=i=>fl.ic+fl.sl*i,su=fu.sl/a,sl=fl.sl/a,ok=dir>0?(su<=.02&&sl<=.02):(su>=-.02&&sl>=-.02);
-    if(!ok||Math.abs(su-sl)>.06||fu.mad>.6*a||fl.mad>.6*a)continue;
-    const fh=dir>0?Math.min(...Lp.map(p=>p.v)):Math.max(...Hp.map(p=>p.v)),retr=dir>0?(C[b].h-fh)/pole:(fh-C[b].l)/pole,wd=mean(Hp.map((p,j)=>p.v-Lp[j].v));
-    if(retr>.5||wd>.6*pole)continue;
-    let ins=0;
-    for(let i=b+1;i<=fe;i++)if(C[i].h<=U(i)+.35*a&&C[i].l>=Lw(i)-.35*a)ins++;
-    const frac=ins/(fe-b);
-    if(frac<.9)continue;
-    const S=patState(C,a,U,Lw,b,ci),vp=mean(C.slice(p0,b+1).map(k=>k.v))||1,vf=mean(C.slice(b+1,fe+1).map(k=>k.v))||1,L_=fe-b;
-    const quality=Math.round(25*cl_(pole/a/7,0,1)+20*(1-cl_(Math.abs(su-sl)/.06,0,1))+20*(1-cl_(retr/.5,0,1))+(L_>=5&&L_<=20?15:8)+20*cl_((1-vf/vp)/.4,0,1)),d=S.dirB||dir,lvl=S.bi!=null?(S.dirB>0?U(S.bi):Lw(S.bi)):(dir>0?U(ci):Lw(ci));
-    out.push({name:dir>0?'Bull flag':'Bear flag',kind:'flag',bias:dir,quality,state:S.state,dirB:S.dirB||0,age:S.age,volOK:S.volOK,level:lvl,target:lvl+d*pole,stop:dir>0?fh-.25*a:fh+.25*a,U:{i0:b+1,v0:U(b+1),i1:ci,v1:U(ci)},L:{i0:b+1,v0:Lw(b+1),i1:ci,v1:Lw(ci)},pole:{i0:p0,v0:dir>0?C[p0].l:C[p0].h,i1:b,v1:dir>0?C[b].h:C[b].l},bi:S.bi,rt:S.rt,bp:S.bi!=null?(S.dirB>0?U(S.bi):Lw(S.bi)):null,apex:null})
   }
-  const bonus={retest:10,breakout:8,about:6,forming:0,failed:-5};
+  // ---- trend channels: two parallel lines (one common slope) through the latest 3-5 swing highs and lows
+  {
+    let best=null;
+    for(const[dh,dl]of DROPS){
+    if(best)break;
+    const hh=hi.slice(0,hi.length-dh),ll=lo.slice(0,lo.length-dl);
+    for(const nh of[5,4,3])for(const nl of[5,4,3]){
+      if(hh.length<nh||ll.length<nl||nh+nl<6)continue;
+      const Hc=hh.slice(-nh),Lc=ll.slice(-nl),st=Math.min(Hc[0].i,Lc[0].i),en=Math.max(Hc[nh-1].i,Lc[nl-1].i),span=ci-st;
+      if(span<30||span>155||ci-en>30)continue;
+      const a=atrAt(en);
+      const fu=patFit(Hc),fl=patFit(Lc),su=fu.sl/a,sl=fl.sl/a;
+      if(Math.abs(su-sl)>Math.max(.02,.3*Math.max(Math.abs(su),Math.abs(sl))))continue;
+      const s=(fu.sl+fl.sl)/2,cu=mean(Hc.map(p=>p.v-s*p.i)),cw=mean(Lc.map(p=>p.v-s*p.i)),U=i=>cu+s*i,Lw=i=>cw+s*i,w=cu-cw;
+      if(w<3*a)continue;
+      const du=mean(Hc.map(p=>Math.abs(p.v-U(p.i)))),dl=mean(Lc.map(p=>Math.abs(p.v-Lw(p.i))));
+      if(du>.45*a||dl>.45*a)continue;
+      let ins=0,cnt=0;
+      for(let i=st;i<=en;i++){
+        cnt++;
+        if(C[i].h<=U(i)+.3*a&&C[i].l>=Lw(i)-.3*a)ins++
+      }
+      const frac=cnt?ins/cnt:0;
+      if(frac<.9)continue;
+      const fit=1-cl_((du+dl)/2/(.45*a),0,1),q=Math.round(30*Math.min(10,nh+nl)/10+25*fit+20*cl_((frac-.9)/.1,0,1)+(span>=40&&span<=130?15:8)+10*cl_(w/a/8,0,1)),S0=patState(C,a,U,Lw,en,ci);
+      if(S0.state==='expired'||(S0.bi!=null&&S0.bi<=en))continue;
+      if(!best||q>best.q)best={q,st,en,U,Lw,w,s,S0,a}
+    }
+    }
+    if(best){
+      const{st,en,U,Lw,w}=best,a=best.a,sa=best.s/a,bias=sa>.02?1:sa<-.02?-1:0,name=bias>0?'Ascending channel':bias<0?'Descending channel':'Horizontal channel';
+      let S=best.S0;
+      {
+        let level,target,stop,pos=null;
+        if(S.dirB){
+          level=S.dirB>0?U(S.bi):Lw(S.bi);
+          target=level+S.dirB*w;
+          stop=S.dirB>0?U(ci)-.75*a:Lw(ci)+.75*a
+        }else{
+          pos=cl_((C[ci].c-Lw(ci))/w,0,1);
+          S={...S,state:pos<=.2?'lower':pos>=.8?'upper':'inside'};
+          if(pos<.5){
+            level=Lw(ci);
+            target=U(ci);
+            stop=Lw(ci)-.5*a
+          }else{
+            level=U(ci);
+            target=Lw(ci);
+            stop=U(ci)+.5*a
+          }
+        }
+        out.push({name,kind:'channel',bias,quality:best.q,state:S.state,dirB:S.dirB||0,age:S.age,volOK:S.volOK,level,target,stop,pos,width:w,U:{i0:st,v0:U(st),i1:ci,v1:U(ci)},L:{i0:st,v0:Lw(st),i1:ci,v1:Lw(ci)},M:{i0:st,v0:(U(st)+Lw(st))/2,i1:ci,v1:(U(ci)+Lw(ci))/2},bi:S.bi,rt:S.rt,hd:S.hd,ev:S.ev||[],bp:S.bi!=null?(S.dirB>0?U(S.bi):Lw(S.bi)):null,apex:null})
+      }
+    }
+  }
+  // ---- bull and bear flags: a sharp pole, then a short tight counter-trend channel. The flag may have ended up to
+  // 12 bars ago (the bars after it are then the breakout and its retest), so the pole is searched before each flag end.
+  for(const dir of[1,-1]){
+    let found=false;
+    for(let fe=ci-2;fe>=ci-12&&!found;fe-=2){
+      const fromI=Math.max(0,fe-28),toI=fe-4;
+      if(toI<=fromI+3)continue;
+      let b=fromI;
+      for(let i=fromI;i<=toI;i++){
+        if(dir>0?C[i].h>C[b].h:C[i].l<C[b].l)b=i
+      }
+      const a0=Math.max(0,b-15),a1=b-3;
+      if(a1<=a0||fe-b<4||fe-b>25)continue;
+      let p0=a0;
+      for(let i=a0;i<=a1;i++){
+        if(dir>0?C[i].l<C[p0].l:C[i].h>C[p0].h)p0=i
+      }
+      const a=atrAt(fe),pole=dir>0?C[b].h-C[p0].l:C[p0].h-C[b].l;
+      if(pole<3.5*a)continue;
+      const Hp=[],Lp=[];
+      for(let i=b+1;i<=fe;i++){
+        Hp.push({i,v:C[i].h});
+        Lp.push({i,v:C[i].l})
+      }
+      const fu=patFit(Hp),fl=patFit(Lp),U=i=>fu.ic+fu.sl*i,Lw=i=>fl.ic+fl.sl*i,su=fu.sl/a,sl=fl.sl/a,ok=dir>0?(su<=.02&&sl<=.02):(su>=-.02&&sl>=-.02);
+      if(!ok||Math.abs(su-sl)>.06||fu.mad>.6*a||fl.mad>.6*a)continue;
+      const fh=dir>0?Math.min(...Lp.map(p=>p.v)):Math.max(...Hp.map(p=>p.v)),retr=dir>0?(C[b].h-fh)/pole:(fh-C[b].l)/pole,wd=mean(Hp.map((p,j)=>p.v-Lp[j].v));
+      if(retr>.5||wd>.6*pole)continue;
+      let ins=0;
+      for(let i=b+1;i<=fe;i++)if(C[i].h<=U(i)+.35*a&&C[i].l>=Lw(i)-.35*a)ins++;
+      if(ins/(fe-b)<.9)continue;
+      const S=patState(C,a,U,Lw,fe,ci);
+      if(S.state==='expired'||(S.dirB&&S.dirB!==dir&&fe<ci-2))continue;
+      const vp=mean(C.slice(p0,b+1).map(k=>k.v))||1,vf=mean(C.slice(b+1,fe+1).map(k=>k.v))||1,L_=fe-b;
+      const quality=Math.round(25*cl_(pole/a/7,0,1)+20*(1-cl_(Math.abs(su-sl)/.06,0,1))+20*(1-cl_(retr/.5,0,1))+(L_>=5&&L_<=20?15:8)+20*cl_((1-vf/vp)/.4,0,1)),d=S.dirB||dir,lvl=S.bi!=null?(S.dirB>0?U(S.bi):Lw(S.bi)):(dir>0?U(ci):Lw(ci));
+      out.push({name:dir>0?'Bull flag':'Bear flag',kind:'flag',bias:dir,quality,state:S.state,dirB:S.dirB||0,age:S.age,volOK:S.volOK,level:lvl,target:lvl+d*pole,stop:dir>0?fh-.25*a:fh+.25*a,U:{i0:b+1,v0:U(b+1),i1:ci,v1:U(ci)},L:{i0:b+1,v0:Lw(b+1),i1:ci,v1:Lw(ci)},pole:{i0:p0,v0:dir>0?C[p0].l:C[p0].h,i1:b,v1:dir>0?C[b].h:C[b].l},bi:S.bi,rt:S.rt,hd:S.hd,ev:S.ev||[],bp:S.bi!=null?(S.dirB>0?U(S.bi):Lw(S.bi)):null,apex:null});
+      found=true
+    }
+  }
+  const bonus={held:12,retest:10,breakout:8,about:6,lower:5,upper:5,inside:0,forming:0,failed:-5};
   return out.filter(p=>p.quality>=40).sort((x,y)=>(y.quality+(bonus[y.state]||0))-(x.quality+(bonus[x.state]||0))).slice(0,3)
 }
+// Raw pattern signal in [-1, 1] (direction x strength x quality). Used as-is for history (G indicator, no look-ahead);
+// live values are additionally scaled by the pattern's own track record (patLive).
 function patScore(p){
   if(!p)return null;
   const q=p.quality/100,d=p.dirB||p.bias;
-  let v=0;
-  if(p.state==='retest')v=.9*d;
-  else if(p.state==='breakout')v=(p.volOK?1:.7)*d*(p.age<=6?1:.6);
-  else if(p.state==='about')v=.4*p.bias;
-  else if(p.state==='failed')v=-.6*(p.dirB||p.bias);
-  else v=.15*p.bias;
+  let v;
+  switch(p.state){
+    case'held':v=d;break;
+    case'retest':v=.9*d;break;
+    case'breakout':v=(p.volOK?1:.7)*d*(p.age<=6?1:.6);break;
+    case'about':v=.4*p.bias;break;
+    case'failed':v=-(p.rt!=null?.75:.6)*(p.dirB||p.bias);break;
+    case'lower':v=.5+.25*p.bias;break;
+    case'upper':v=-.5+.25*p.bias;break;
+    case'inside':v=.2*p.bias;break;
+    default:v=.15*p.bias
+  }
   return v*q
 }
 const patBest=(s,iv)=>(((PAT[s]||{}).res||{})[iv]||[])[0]||null;
+// ---- track record: every pattern event on every coin's 4-hour and daily history, checked after a fixed hold
+const PBTH={'4h':[6,30],'1d':[5,20]},PBTL={'4h':['1 day','5 days'],'1d':['5 days','20 days']},PBTF={'1h':'4h','4h':'4h','1d':'1d','1w':'1d'};
+function patEvt(p){
+  if(!p)return null;
+  if(p.state==='breakout'||p.state==='retest')return'breakout';
+  if(p.state==='held')return'held';
+  if(p.state==='failed')return p.rt!=null?'rfail':'bfail';
+  if(p.state==='lower'||p.state==='upper')return p.state;
+  return null
+}
+const patEvDir=(p,ev)=>ev==='lower'?1:ev==='upper'?-1:ev==='rfail'||ev==='bfail'?-(p.dirB||p.bias||1):(p.dirB||p.bias||1);
+// Walks one candle series bar by bar. The decision at bar i sees bars up to i only (the slice ends at i; a copy of
+// bar i stands in for the forming bar that patDetect drops). Returns after costs (0.2% round trip).
+function patBTrun(K,H,step){
+  const n=K.length,Hm=Math.max(...H),E_=[],seen=new Set(),lastT={};
+  step=step||2;
+  for(let i=160;i+Hm<n;i+=step){
+    const off=i-159,P=patDetect(K.slice(off,i+1).concat([K[i]]));
+    for(const p of P){
+      if(p.quality<50)continue;
+      const ev=patEvt(p);
+      if(!ev)continue;
+      if(p.bi!=null){
+        const id=p.name+'|'+(p.bi+off)+'|'+ev;
+        if(seen.has(id))continue;
+        seen.add(id)
+      }else{
+        const id=p.name+'|'+ev,last=lastT[id];
+        lastT[id]=i;
+        if(last!=null&&i-last<10)continue
+      }
+      const d=patEvDir(p,ev),c0=K[i].c;
+      E_.push({i,t:K[i].t,fam:patFam(p),name:p.name,ev,d,r:H.map(h=>d*(K[i+h].c/c0-1)-.002)})
+    }
+  }
+  return E_
+}
+function patBTagg(evs){
+  const res={},add=(k,e)=>{
+    const o=res[k]||(res[k]={n:0,w:e.r.map(()=>0),s:e.r.map(()=>0)});
+    o.n++;
+    e.r.forEach((v,j)=>{
+      o.s[j]+=v;
+      if(v>0)o.w[j]++
+    })
+  };
+  evs.forEach(e=>{
+    add(e.tf+'|'+e.fam+'|'+e.ev,e);
+    add(e.tf+'|all|'+e.ev,e)
+  });
+  for(const k in res){
+    const o=res[k];
+    o.hit=o.w.map(w=>+(w/o.n).toFixed(3));
+    o.avg=o.s.map(s=>+(s/o.n).toFixed(4));
+    o.hs=o.w.map(w=>+((w+3)/(o.n+6)).toFixed(3));
+    delete o.s;
+    delete o.w
+  }
+  return res
+}
+// Pooled over all coins; recomputed once a day (the server does it, devices reuse it from data/state.json).
+async function patBTAll(force){
+  const key=new Date().toISOString().slice(0,10)+'|'+A.map(a=>a.s).join(','),B=ST_.patbt;
+  if(!force&&B&&B.key===key&&B.res)return B;
+  const evs=[],stp=HEADLESS?2:3;   // the server checks every 2nd bar; a device computing it itself every 3rd (faster)
+  for(const a of A){
+    const R=RAW[a.s],D=R&&R.k1?R.k1.slice(-1100,-1):null;
+    if(D&&D.length>220)patBTrun(D,PBTH['1d'],stp).forEach(e=>evs.push({...e,tf:'1d',s:a.s}));
+    try{
+      const K4=(await chartData(a,'4h')).slice(0,-1);
+      if(K4.length>220)patBTrun(K4,PBTH['4h'],stp).forEach(e=>evs.push({...e,tf:'4h',s:a.s}))
+    }catch(e){
+    }
+  }
+  ST_.patbt={key,t:Date.now(),res:patBTagg(evs),n:evs.length,coins:A.length};
+  return ST_.patbt
+}
+function patRel(p,tf){
+  const B=ST_.patbt&&ST_.patbt.res,ev=patEvt(p);
+  if(!B||!ev)return null;
+  const t=PBTF[tf||p.tf]||'1d',fam=patFam(p),r=B[t+'|'+fam+'|'+ev],r2=B[t+'|all|'+ev],use=r&&r.n>=8?r:r2&&r2.n>=8?r2:null;
+  return use?{...use,tf:t,ev,fam:use===r?fam:'all'}:null
+}
+// Live signal: the raw signal scaled by its track record (0.25x when such signals usually failed, up to 1.5x).
+function patLive(p,tf){
+  const v=patScore(p);
+  if(v==null)return null;
+  const r=patRel(p,tf);
+  return r?v*cl_(1+3*(r.hs[1]-.5),.25,1.5):v
+}
+function patRelTxt(p,tf){
+  const r=patRel(p,tf);
+  if(!r)return'';
+  return` Track record (${r.tf==='4h'?'4-hour':'daily'} charts, all coins): ${PEVN[r.ev]} of ${PFAM[r.fam]} were right ${Math.round(r.hit[1]*100)}% of the time after ${PBTL[r.tf][1]} (${r.n} cases, average ${r.avg[1]>=0?'+':''}${(r.avg[1]*100).toFixed(1)}% after costs).`
+}
 function patRead(p,iv){
-  const up=(p.dirB||p.bias)>0,sd_=p.dirB?(p.dirB>0?'up':'down'):(p.bias>0?'up':p.bias<0?'down':'either way'),inv=f(p.stop),lv=f(p.level),tg=f(p.target);
+  const up=(p.dirB||p.bias)>0,sd_=p.dirB?(p.dirB>0?'up':'down'):(p.bias>0?'up':p.bias<0?'down':'either way'),inv=f(p.stop),lv=f(p.level),tg=f(p.target),tr=patRelTxt(p,iv);
+  if(p.kind==='channel'&&!p.dirB){
+    const t={lower:`${p.name}: price is at the lower line (${lv}), the channel's buy zone${p.bias<0?' (against the falling trend, so keep it small)':''}. Target the upper line ${tg}; invalid on a close below ${inv}.`,
+    upper:`${p.name}: price is at the upper line (${lv}), where rallies in this channel usually stall${p.bias>0?' (the trend is still up, so trim rather than sell)':''}. A close above ${f(p.level)} by a margin would be a breakout; the lower line is at ${tg}.`,
+    inside:`${p.name}: price is inside the channel (${Math.round((p.pos||0)*100)}% of its width). Buy zone near ${f(p.L.v1)}, sell zone near ${f(p.U.v1)}.`,
+    about:`${p.name}: price is pressing a channel line at ${lv}.`,forming:`${p.name} is forming.`}[p.state]||'';
+    return t+` Quality ${p.quality}/100.`+tr
+  }
   const base={forming:`${p.name} is still forming; a close beyond ${lv} (${sd_}) would trigger it.`,
   about:`${p.name}: price is pressing ${lv}; a break ${sd_} looks close. Wait for a close beyond it on rising volume.`,
   breakout:`${p.name}: broke ${sd_} ${p.age} bar${p.age===1?'':'s'} ago${p.volOK?' on strong volume':' on weak volume'}. ${up?'Buy a retest of':'Sell a retest of'} ${lv}; target ${tg}.`,
-  retest:`${p.name}: break ${sd_} confirmed and the retest of ${lv} is holding. ${up?'Bullish':'Bearish'} entry zone; target ${tg}.`,
-  failed:`${p.name}: the break ${sd_} failed and price is back inside, so treat the opposite side as live.`}[p.state];
-  return base+` Invalid ${up?'below':'above'} ${inv}. Quality ${p.quality}/100.`
+  retest:`${p.name}: broke ${sd_} and price is retesting ${lv} now. Wait for the retest to hold (a close back ${up?'above':'below'} the breakout bar) before acting; target ${tg}.`,
+  held:`${p.name}: broke ${sd_}, retested ${lv} and the retest held. ${up?'Bullish':'Bearish'} continuation; target ${tg}.`,
+  failed:p.rt!=null?`${p.name}: broke ${sd_}, but the retest of ${lv} failed and price is back inside: a ${up?'bull':'bear'} trap. Treat the opposite side as live.`:`${p.name}: the break ${sd_} failed and price is back inside, so treat the opposite side as live.`}[p.state]||'';
+  return base+` Invalid ${up?'below':'above'} ${inv}. Quality ${p.quality}/100.`+tr
+}
+// Alerts: 4-hour, daily and weekly only (1-hour patterns are too noisy for the phone). Breakouts, retest outcomes and
+// failures always; "about to break" and channel touches only on daily/weekly charts with quality 70+.
+function patAlerts(s,res,M){
+  const out=[];
+  for(const iv of['4h','1d','1w']){
+    const b=(res[iv]||[])[0];
+    if(!b||b.quality<60)continue;
+    const key=s+'|'+iv,sig=b.name+'|'+b.state+(b.rt!=null?'|r':''),big=iv!=='4h'&&b.quality>=70,ok=['breakout','held','failed'].includes(b.state)||(big&&['about','lower','upper'].includes(b.state));
+    if(M[key]!==undefined&&M[key]!==sig&&ok)out.push(`${s} ${TFL[iv]}: ${b.name} ${patLbl(b)}. ${patRead(b,iv)}`);
+    M[key]=sig
+  }
+  return out
 }
 async function patLoad(a){
   const p0=RAW[a.s]?+RAW[a.s].t.lastPrice:null,res={};
@@ -1566,13 +1795,8 @@ async function patLoad(a){
   }
   PAT[a.s]={t:Date.now(),res};
   const M=ST_.pat||(ST_.pat={});
-  for(const iv in res){
-    const b=res[iv][0];
-    if(!b||b.quality<60)continue;
-    const key=a.s+'|'+iv,sig=b.name+'|'+b.state;
-    if(M[key]!==undefined&&M[key]!==sig&&['about','breakout','retest','failed'].includes(b.state))notify(`${a.s} ${iv}: ${b.name} ${PSL[b.state]}. ${patRead(b,iv)}`,'pat');
-    M[key]=sig
-  }
+  delete M[a.s+'|1h'];
+  patAlerts(a.s,res,M).forEach(m=>notify(m,'pat'))
 }
 async function patVerify(a){
   const ivs=['1h','4h','1d'],Ks=await Promise.all(ivs.map(iv=>chartData(a,iv).catch(()=>null))),key=a.s+Ks.map(K=>K?K[K.length-2].t:0).join('|');
@@ -1805,7 +2029,7 @@ function sfpScore(e){
   return 0
 }
 function sfpLabel(e){
-  return{watching:'Watching',sweeping:'Sweep in progress',reclaiming:'Reclaiming (provisional)',failed:'Failed: no reclaim',confirmed:'Confirmed '+e.g+(e.res==='stopped'?' (stopped)':e.res==='target'?' (target hit)':'')}[e.state]
+  return{watching:'Watching',sweeping:'Sweep in progress',reclaiming:'Reclaiming (provisional)',failed:'Failed: no reclaim',confirmed:'Confirmed (grade '+e.g+')'+(e.res==='stopped'?' (stopped)':e.res==='target'?' (target hit)':'')}[e.state]
 }
 function sfpRead(e,iv){
   const L=e.side>0,sw=L?'swing low':'swing high',zk=e.zones.map(z=>z.kind).join(' + ')||'no confluence',ag=L?'sellers':'buyers',tr=L?'shorts':'longs',zs=e.z!=null?e.z.toFixed(1):'0';
@@ -1838,7 +2062,7 @@ async function sfpLoad(a){
     const e=res[iv].now;
     if(!e)continue;
     const key=a.s+'|'+iv,sig=e.state+'|'+e.side+'|'+e.P.toFixed(6)+'|'+e.g;
-    if(M[key]!==undefined&&M[key]!==sig&&((e.state==='confirmed'&&(e.g==='A'||e.g==='B'))||(e.state==='sweeping'&&e.cW>=1.5)))notify(`${a.s} ${iv}: SFP ${sfpLabel(e).toLowerCase()}. ${sfpRead(e,iv)}`,'sfp');
+    if(M[key]!==undefined&&M[key]!==sig&&((e.state==='confirmed'&&(e.g==='A'||e.g==='B'))||(e.state==='sweeping'&&e.cW>=1.5)))notify(`${a.s} ${iv}: SFP ${sfpLabel(e).replace(/^./,c=>c.toLowerCase())}. ${sfpRead(e,iv)}`,'sfp');
     M[key]=sig
   }
 }
@@ -1963,7 +2187,10 @@ function advCompute(a,x){
   if(Math.abs(p-S1)<=.6*at)add(.5,1,`The price sits near a support area (${f(S1)}) where buyers have stepped in before.`);
   if(Math.abs(p-R1)<=.6*at)add(.5,-1,`The price is near a resistance area (${f(R1)}) where sellers have appeared before.`);
   if(gx&&gx.MT&&gx.MT.s)add(.6*(.4+gRel(a.s,'MT')),gx.MT.s,`Our G indicator signals ${gx.MT.s>0?'buying':'selling'} for the coming weeks (walk-forward reliability: ${wfRate(BT[a.s]&&BT[a.s].wf&&BT[a.s].wf.MT)}).`);
-  if(pT&&pT.quality>=55&&['about','breakout','retest'].includes(pT.state))add(.5,(pT.dirB||pT.bias)||0,`A ${pT.name.toLowerCase()} pattern on the ${pT.tf} chart points ${(pT.dirB||pT.bias)>0?'up':(pT.dirB||pT.bias)<0?'down':'either way'}.`);
+  if(pT&&pT.quality>=55&&['about','breakout','retest','held','failed','lower','upper'].includes(pT.state)){
+    const sg_=Math.sign(patScore(pT)||0),rl_=patRel(pT,pT.tf);
+    if(sg_)add(pT.state==='held'?.7:.5,sg_,`A ${pT.name.toLowerCase()} on the ${TFL[pT.tf]||pT.tf} chart (${patLbl(pT)}) points ${sg_>0?'up':'down'}${rl_?`; such signals were right ${Math.round(rl_.hit[1]*100)}% of the time (${rl_.n} cases)`:''}.`)
+  }
   if(sfE&&sfE.state==='confirmed'&&sfE.g!=='C'&&sfE.res==='open')add(.7,sfE.side,`A reversal setup (a sweep of ${f(sfE.P)} that failed) is active and points ${sfE.side>0?'up':'down'}.`);
   if(oc&&Date.now()-oc.t<6e5&&Math.abs(oc.score)>.15)add(.4,oc.score>0?1:-1,`Live order flow leans towards ${oc.score>0?'buyers':'sellers'}.`);
   const lq_=LTQ[a.s],vm_=(VOLM[a.s]||{}).m;
@@ -2728,6 +2955,10 @@ function cidExport(){
     assets[a.s].src=x.src;
     if(MX[a.s])assets[a.s].mx=mxExport()[a.s];
     assets[a.s].via=mkSummary(a.s);
+    assets[a.s].pt=['4h','1d','1w'].map(iv=>{
+      const q=patBest(a.s,iv);
+      return q&&q.quality>=55&&!['forming','inside'].includes(q.state)?{tf:iv,n:q.name,st:patLbl(q),q:q.quality,lv:+q.level.toPrecision(6),tg:+q.target.toPrecision(6),sp:+q.stop.toPrecision(6),d:Math.sign(patScore(q)||0)}:null
+    }).filter(Boolean);
     snap[a.s]={p:x.p,fr:x.fl==null?null:x.fl/100,oi:oi?+oi.sumOpenInterestValue:null,tl:x.topr,gl:x.gr,tk:tk?+tk.buySellRatio:null,pm:x.prem,imb:+x.imb.toFixed(4)}
   }
   return{cid1:ST_,cid_al:AL,latest:{updated:new Date().toISOString(),errors:LASTERR,assets,cov:{deriv:Object.values(snap).filter(q=>q.fr!=null||q.oi!=null||q.tl!=null).length,n:Object.keys(snap).length,fund:Object.values(snap).filter(q=>q.fr!=null).length,oi:Object.values(snap).filter(q=>q.oi!=null).length,ls:Object.values(snap).filter(q=>q.gl!=null).length,spotFb:Object.values(assets).filter(q=>q.src&&q.src.spot!=='binance').length,calls:MK.calls,paused:Object.keys(MK.health).filter(mkPaused)},sync:SY.applied||null},snap:{t:Date.now(),a:snap},notes:window.__NOTES,health:hExp()}
@@ -2943,12 +3174,25 @@ async function syEnable(pass,dev,tok){
   return SY
 }
 // Further devices: take over the shared settings.
-async function syJoin(pass,dev){
+// keep=true: take the token and shared settings, but keep (and share) this device's coins, positions, alerts and layers.
+// Use it on the device that holds your data when sync was started elsewhere (e.g. from a PC with default settings).
+async function syJoin(pass,dev,keep){
   if(!pass)throw new Error('enter the sync passphrase');
   CFG.sy={on:true,pass,dev:dev||'device',tok:true,join:true};
   CFG.ts={};
+  if(keep){
+    const now=Date.now();
+    ['list','pos','events','fib','pfInit','alt','lay','xf'].forEach(k=>{
+      if(CFG[k]!==undefined)CFG.ts[k]=now
+    })
+  }
   cfgSave(true);
-  return syncNow()
+  await syncNow();
+  if(keep&&SY.st==='ok'){
+    await syncNow(true);
+    if(SY.st==='ok')await syInbox()
+  }
+  return SY
 }
 function syOff(){
   delete CFG.sy;
@@ -3356,4 +3600,25 @@ async function xfRefresh(){
   }
   return false
 }
-const CID_ENGINE_VER='6.1';
+// Safety net for GitHub's best-effort schedule: when the server data is more than 100 minutes old, a device with the
+// token starts one server run (at most once an hour per device). The workflow itself skips while your own server is active.
+async function srvKick(now){
+  now=now||Date.now();
+  const g=CFG.gh||{},L=SRV&&SRV.L,up=L&&Date.parse(L.updated);
+  if(HEADLESS||CFG.srv==='off')return'off';
+  if(!g.repo||!g.tok)return'no-token';
+  if(up&&now-up<100*6e4)return'fresh';
+  const last=+(localStorage.getItem('cid_kick')||0);
+  if(now-last<60*6e4)return'recent';
+  try{
+    localStorage.setItem('cid_kick',String(now))
+  }catch(e){
+  }
+  try{
+    const d=await fetch(`https://api.github.com/repos/${g.repo}/actions/workflows/loop.yml/dispatches`,{method:'POST',headers:{Authorization:'Bearer '+g.tok,Accept:'application/vnd.github+json'},body:JSON.stringify({ref:g.br||'main'})});
+    return d.ok?'started':'failed '+d.status
+  }catch(e){
+    return'failed'
+  }
+}
+const CID_ENGINE_VER='6.2';

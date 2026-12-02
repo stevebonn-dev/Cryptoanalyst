@@ -74,7 +74,7 @@ SOURCE = os.environ.get("CID_SOURCE") or ("github" if os.environ.get("GITHUB_ACT
 SOURCE_NAME = {"github": "GitHub (US)", "vps": "your own server", "local": "a local computer"}
 
 PRIORITY = {"pos": "high", "g": "high", "health": "high", "adv": "default", "zone": "default",
-            "sfp": "default", "pat": "low", "digest": "default", "fail": "high", "test": "default"}
+            "sfp": "default", "pat": "default", "digest": "default", "fail": "high", "test": "default"}
 TAGS = {"pos": "moneybag", "g": "chart_with_upwards_trend", "health": "warning", "adv": "bulb",
         "zone": "dart", "sfp": "mag", "pat": "triangular_ruler", "digest": "newspaper",
         "fail": "rotating_light", "test": "white_check_mark"}
@@ -540,7 +540,9 @@ def digest_text(latest: dict, hrow: dict) -> str:
         mx = a.get("mx") or {}
         p = a.get("p") or 0
         hz = " · ".join(f"{k} {rec.get((mx.get(k) or {}).get('a'), '-')}" for k in ("ST", "MT", "LT"))
-        lines.append(f"{s} {p:,.{2 if p >= 1000 else 4}f} | {hz} | risk {adv.get('risk', '-')}")
+        pts = "; ".join(f"{ {'4h': '4h', '1d': 'daily', '1w': 'weekly'}.get(q.get('tf'), q.get('tf'))} {q.get('n')} {q.get('st')}"
+                        for q in (a.get("pt") or []) if q.get("tf") in ("1d", "1w"))
+        lines.append(f"{s} {p:,.{2 if p >= 1000 else 4}f} | {hz} | risk {adv.get('risk', '-')}" + (f" | {pts}" if pts else ""))
     pf = ""
     if fin(hrow.get("pfA")) and fin(hrow.get("pfH")):
         pf = f" | advice portfolio {hrow['pfA'] * 100:+.1f}% vs hold {hrow['pfH'] * 100:+.1f}%"

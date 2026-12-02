@@ -1,4 +1,4 @@
-/* Crypto Intelligence Dashboard - ui.js (v6.1)
+/* Crypto Intelligence Dashboard - ui.js (v6.2)
  * Rendering, charts, settings and the app controller. Needs engine.js to be loaded first.
  *   Controller  loadAll (refresh cycle), boot (browser + ?server=1 headless mode), stTick
  *   Views       setView: Decisions (action matrix, analyst summary) · Coin (analyst report, chart with crosshair) ·
@@ -750,21 +750,21 @@ function patCard(a){
   if(!P)return'';
   const rows=['1h','4h','1d','1w'].map(iv=>{
     const p=(P.res[iv]||[])[0];
-    return p?`<tr><td>${iv}</td><td>${p.name}</td><td>${PSL[p.state]}${p.state==='breakout'&&p.age!=null?' ('+p.age+' bars)':''}</td><td class="${p.bias>0?'up':p.bias<0?'dn':''}">${p.bias>0?'bullish':p.bias<0?'bearish':'neutral'}</td><td class="n">${p.quality}</td><td class="n">${f(p.level)}</td><td class="n">${f(p.target)}</td><td class="n">${f(p.stop)}</td></tr>`:`<tr><td>${iv}</td><td colspan="7" class="mu">no clear pattern</td></tr>`
+    return p?`<tr><td>${iv}</td><td>${p.name}</td><td>${patLbl(p)}${['breakout','retest','held'].includes(p.state)&&p.age!=null?' ('+p.age+' bars ago)':''}</td><td class="${p.bias>0?'up':p.bias<0?'dn':''}">${p.bias>0?'bullish':p.bias<0?'bearish':'neutral'}</td><td class="n">${p.quality}</td><td class="n">${f(p.level)}</td><td class="n">${f(p.target)}</td><td class="n">${f(p.stop)}</td></tr>`:`<tr><td>${iv}</td><td colspan="7" class="mu">no clear pattern</td></tr>`
   }).join('');
   const reads=['4h','1d'].map(iv=>{
     const p=(P.res[iv]||[])[0];
     return p&&p.quality>=50?`<div style="margin-top:4px"><b>${iv}:</b> ${patRead(p,iv)}</div>`:''
   }).join('');
-  return`<div class="card sc"><h2>Chart patterns</h2>${reads||'<div class="mu">No high-quality pattern on 4h or 1d right now.</div>'}<table style="margin-top:8px"><tr><th>TF</th><th>Pattern</th><th>State</th><th>Bias</th><th>Quality</th><th>Level</th><th>Target</th><th>Stop</th></tr>${rows}</table><div id="patv" class="mu" style="margin-top:6px">Checking historical reliability…</div><div class="mu">Drawn on the chart for the selected interval when the Patterns layer is on. Detection is rule-based and approximate; quality combines touches, line fit, containment, convergence and volume.</div></div>`
+  return`<div class="card sc"><h2>Chart patterns</h2>${reads||'<div class="mu">No high-quality pattern on 4h or 1d right now.</div>'}<table style="margin-top:8px"><tr><th>TF</th><th>Pattern</th><th>State</th><th>Bias</th><th>Quality</th><th>Level</th><th>Target</th><th>Stop</th></tr>${rows}</table><div id="patv" class="mu" style="margin-top:6px">Checking historical reliability…</div><div class="mu">Drawn on the chart for the selected interval when the Patterns layer is on. Detection is rule-based and approximate; quality combines touches, line fit, containment, convergence and volume. Wedges, triangles, flags and trend channels; the chart marks the break (▲/▼), the retest, and whether the retest held (✓) or failed (✗).</div></div>`
 }
-function patDraw(g,p,off,N,X,Y,L,xr,top,bot){
-  const col=p.bias>0?'124,214,255':p.bias<0?'255,170,120':'210,210,210',j1=off+N-1,at=(ln,j)=>ln.v0+(ln.v1-ln.v0)*(j-ln.i0)/((ln.i1-ln.i0)||1),j0=Math.max(p.U.i0,off);
+function patDraw(g,p,off,N,X,Y,L,xr,top,bot,faint){
+  const col=p.bias>0?'124,214,255':p.bias<0?'255,170,120':'210,210,210',j1=off+N-1,at=(ln,j)=>ln.v0+(ln.v1-ln.v0)*(j-ln.i0)/((ln.i1-ln.i0)||1),j0=Math.max(p.U.i0,off),al=faint?.55:1;
   g.save();
   g.beginPath();
   g.rect(L,top,xr-L,bot-top);
   g.clip();
-  g.fillStyle=`rgba(${col},.06)`;
+  g.fillStyle=`rgba(${col},${faint?.03:.06})`;
   g.beginPath();
   [[j0,at(p.U,j0)],[j1,at(p.U,j1)],[j1,at(p.L,j1)],[j0,at(p.L,j0)]].forEach(([j,v],k)=>{
     const x=X(j-off),y=Y(v);
@@ -772,14 +772,24 @@ function patDraw(g,p,off,N,X,Y,L,xr,top,bot){
   });
   g.closePath();
   g.fill();
-  g.strokeStyle=`rgba(${col},.95)`;
-  g.lineWidth=1.6;
+  g.strokeStyle=`rgba(${col},${.95*al})`;
+  g.lineWidth=faint?1.1:1.6;
   [p.U,p.L].forEach(ln=>{
     g.beginPath();
     g.moveTo(X(j0-off),Y(at(ln,j0)));
     g.lineTo(X(j1-off),Y(at(ln,j1)));
     g.stroke()
   });
+  if(p.M){
+    g.setLineDash([5,4]);
+    g.lineWidth=1;
+    g.strokeStyle=`rgba(${col},${.5*al})`;
+    g.beginPath();
+    g.moveTo(X(j0-off),Y(at(p.M,j0)));
+    g.lineTo(X(j1-off),Y(at(p.M,j1)));
+    g.stroke();
+    g.setLineDash([])
+  }
   if(p.pole&&p.pole.i1>=off){
     g.setLineDash([4,3]);
     g.lineWidth=1.2;
@@ -789,9 +799,22 @@ function patDraw(g,p,off,N,X,Y,L,xr,top,bot){
     g.stroke();
     g.setLineDash([])
   }
+  // events: ▲/▼ break, retest, ✓ retest held, ✗ failed (drawn at the bar where each happened)
+  const d=p.dirB||1,MK_={B:[d>0?'▲ break':'▼ break','#e9edf5'],R:['retest','#ffd166'],H:['✓ held','#3fb6a8'],F:[p.rt!=null?'✗ retest failed':'✗ failed','#e5677a']},drawn=[];
+  if(!faint)(p.ev||[]).forEach(e=>{
+    if(e.i<off||e.i>j1||!MK_[e.k])return;
+    const x_=X(e.i-off),y_=Y(e.v),[t_,c_]=MK_[e.k],up_=e.k==='B'?d>0:e.k==='F'?d<0:d>0,ty=up_?y_-8:y_+14;
+    g.fillStyle=c_;
+    g.beginPath();
+    g.arc(x_,y_,3.5,0,Math.PI*2);
+    g.fill();
+    g.font='10.5px system-ui';
+    g.fillText(t_,x_+5,ty+(drawn.filter(q=>Math.abs(q-x_)<40).length*12)*(up_?-1:1));
+    drawn.push(x_)
+  });
   g.restore();
   g.lineWidth=1;
-  return{col,y:Y(at(p.U,j1)),yl:Y(at(p.L,j1))}
+  return{col,y:Y(at(p.U,j1)),yl:Y(at(p.L,j1)),marks:drawn.length}
 }
 const sfpVText=v=>{
   const t=(n,s)=>s?`${n}: ${s.n} setups, ${Math.round(s.hit*100)}% winners (lower bound ${Math.round(s.lb*100)}%, break-even ${Math.round(s.be*100)}%), avg ${s.avg>=0?'+':''}${s.avg.toFixed(2)}R → ${s.verified?'VERIFIED':s.cand?'candidate':'unverified'}`:`${n}: no completed setups`;
@@ -1392,6 +1415,18 @@ async function loadAll_(){
   }));
   $('st').textContent=err?`${A.length-err}/${A.length} coins loaded · ${LASTERR[0]||'unknown error'}${err>1?' (and '+(err-1)+' more)':''}`:`Market data · updated ${new Date().toLocaleTimeString()}`;
   if(err===A.length)cidErr('No coin could be loaded: '+(LASTERR[0]||'unknown error')+'. Check the internet connection; if this stays, open Settings and tap Refresh.');
+  if(!HEADLESS)srvKick().then(r=>{
+    if(r==='started')console.log('server data was stale: started a server run')
+  }).catch(()=>{
+  });
+  try{
+    const k0=ST_.patbt&&ST_.patbt.key,B_=await patBTAll();
+    if(B_&&B_.key!==k0)A.forEach(a=>{
+      if(RAW[a.s])XD[a.s]=analyze(a,RAW[a.s],'1d',ST_.bias[a.s]||0)
+    })
+  }catch(e13){
+    console.warn('pattern track record',e13)
+  }
   try{
     await ctxLoad()
   }catch(e10){
@@ -1445,6 +1480,10 @@ function render(){
   if(mxe)mxe.innerHTML=mxCard();
   const ase=$('ans');
   if(ase)ase.innerHTML=ansCard();
+  const pte=$('ptr');
+  if(pte)pte.innerHTML=ptrCard();
+  const pqe=$('ptq');
+  if(pqe&&VIEW==='model')pqe.innerHTML=ptqCard();
   const mqe=$('mxq');
   if(mqe&&VIEW==='model')mqe.innerHTML=mxqCard();
   const xfe=$('xf');
@@ -1609,9 +1648,9 @@ async function drawChart(x){
   oth.forEach(([v,t,col,pri])=>{
     if(!dup(v))line(v,`${t} ${f(v)}`,col,pri,{w:1,a:.75,dash:[2,4]})
   });
-  const PT0=ON('pat')?patDetect(F)[0]:null;
+  const PTS=ON('pat')?patDetect(F).filter((p,i)=>i===0||p.quality>=55).slice(0,2):[],PT0=PTS[0]||null;
   if(PT0){
-    const pc_=PT0.bias>0?'#7cd6ff':PT0.bias<0?'#ffaa78':'#d2d2d2',live=['about','breakout','retest'].includes(PT0.state);
+    const pc_=PT0.bias>0?'#7cd6ff':PT0.bias<0?'#ffaa78':'#d2d2d2',live=['about','breakout','retest','held','lower','upper'].includes(PT0.state);
     if(live){
       line(PT0.level,'Pattern level '+f(PT0.level),pc_,6,{w:1.2,a:.9,dash:[6,3]});
       line(PT0.target,'Pattern target '+f(PT0.target),pc_,5,{w:1,a:.8,dash:[3,3]});
@@ -1670,7 +1709,10 @@ async function drawChart(x){
   g.globalAlpha=1;
   g.lineWidth=1;
   let PTL=null;
-  if(PT0)PTL=patDraw(g,PT0,off,N,X,Y,L,Wd-Rr,T,Ht-B);
+  PTS.slice().reverse().forEach(p=>{
+    const r_=patDraw(g,p,off,N,X,Y,L,Wd-Rr,T,Ht-B,p!==PT0);
+    if(p===PT0)PTL=r_
+  });
   V.forEach((k,i)=>{
     const up=k.c>=k.o;
     g.strokeStyle=g.fillStyle=up?'#3fb6a8':'#e5677a';
@@ -1775,9 +1817,7 @@ async function drawChart(x){
   });
   if(PT0&&PTL){
     const dd=PT0.dirB||0,sl_=j=>j-off;
-    if(PT0.bi!=null&&sl_(PT0.bi)>=0&&sl_(PT0.bi)<V.length)mark(sl_(PT0.bi),dd>0,dd>0?'#7cd6ff':'#ffaa78','BO');
-    if(PT0.rt!=null&&sl_(PT0.rt)>=0&&sl_(PT0.rt)<V.length)mark(sl_(PT0.rt),dd>0,'#e8b04a','RT');
-    if(PTL.y>T&&PTL.y<Ht-B)RL.push({y:PTL.y,txt:PT0.name+' · '+PSL[PT0.state]+' ('+PT0.quality+')',col:PTL.col.includes('124')?'#7cd6ff':PTL.col.includes('255,170')?'#ffaa78':'#d2d2d2',pri:7})
+    if(PTL.y>T&&PTL.y<Ht-B)RL.push({y:PTL.y,txt:PT0.name+' · '+patLbl(PT0)+' ('+PT0.quality+')',col:PTL.col.includes('124')?'#7cd6ff':PTL.col.includes('255,170')?'#ffaa78':'#d2d2d2',pri:7})
   }
   if(P){
     mark(idxAt(P.t),P.long,'#ffffff','E');
@@ -2364,6 +2404,13 @@ function uiSyncInit(){
     }
     await syJoin($('syp').value,$('syd').value.trim()||DEVN())
   },'Loading your settings…');
+  if($('syjk'))$('syjk').onclick=()=>run(async()=>{
+    if($('ghr').value.trim()){
+      CFG.gh=Object.assign({},CFG.gh||{},{repo:$('ghr').value.trim(),br:$('ghb').value.trim()||'main'});
+      if($('ght').value.trim())CFG.gh.tok=$('ght').value.trim()
+    }
+    await syJoin($('syp').value,$('syd').value.trim()||DEVN(),true)
+  },'Joining and sharing this device\'s coins and positions…');
   $('syoff').onclick=()=>{
     syOff();
     uiSyncStatus()
@@ -2599,11 +2646,48 @@ function anBody(a,x,plain){
   if(!R)return'<div class="mu">The analyst report appears after the first refresh.</div>';
   const d=advCompute(a,x),box=hz=>{
     const P_=R[hz],dr=anDrivers(P_,hz),li=l=>l.length?'<ul style="margin:2px 0 0;padding-left:18px">'+l.map(q=>`<li>${q}</li>`).join('')+'</ul>':'<div class="mu">nothing notable</div>';
-    return`<div class="k" style="border-left:3px solid ${MXCOL[P_.a]}"><b>${MXH[hz].lab} · ${MXH[hz].per}</b><div style="margin:4px 0">${plain?'<b>'+MXREC[P_.a]+'</b>':mxPill(P_.a)} <span class="mu">confidence ${anConf(P_,hz,a.s)}%</span></div>${anConf(P_,hz,a.s)<45?'<div class="dn" style="font-size:13px">Low confidence: this type of call has not worked well recently. Prefer smaller size or wait for confirmation.</div>':''}<div>${anWhy(P_)} <span class="mu">(trend ${P_.x>=0?'+':''}${P_.x.toFixed(2)}, momentum ${P_.y>=0?'+':''}${P_.y.toFixed(2)})</span></div><div style="margin-top:6px"><b>What to do:</b> ${anPlan(x,hz,P_.a)}</div><div style="margin-top:6px"><b>Supports</b>${li(dr.pro)}<b>Argues against</b>${li(dr.con)}</div><div class="mu" style="margin-top:6px">${anTrack(a.s,hz,P_.a)}</div></div>`
+    return`<div class="k" style="border-left:3px solid ${MXCOL[P_.a]}"><b>${MXH[hz].lab} · ${MXH[hz].per}</b><div style="margin:4px 0">${plain?'<b>'+MXREC[P_.a]+'</b>':mxPill(P_.a)} <span class="mu">confidence ${anConf(P_,hz,a.s)}%</span></div>${anConf(P_,hz,a.s)<45?'<div class="dn" style="font-size:13px">Low confidence: this type of call has not worked well recently. Prefer smaller size or wait for confirmation.</div>':''}<div>${anWhy(P_)} <span class="mu">(trend ${P_.x>=0?'+':''}${P_.x.toFixed(2)}, momentum ${P_.y>=0?'+':''}${P_.y.toFixed(2)})</span></div><div style="margin-top:6px"><b>What to do:</b> ${anPlan(x,hz,P_.a)}</div>${anPat(a,hz)}<div style="margin-top:6px"><b>Supports</b>${li(dr.pro)}<b>Argues against</b>${li(dr.con)}</div><div class="mu" style="margin-top:6px">${anTrack(a.s,hz,P_.a)}</div></div>`
   };
   return`<div class="big" style="font-size:19px;margin:4px 0 10px">Short term: ${MXREC[R.ST.a]} · Medium term: ${MXREC[R.MT.a]} · Long term: ${MXREC[R.LT.a]}</div><div class="g">${box('ST')}${box('MT')}${box('LT')}</div>
 <div class="k" style="margin-top:10px"><b>Risk</b> ${d.rl} (${d.rk}/10): ${d.rwhy.join('; ')||'calm conditions'}. Position size: ${d.size}.${d.evNote?' '+d.evNote:''}</div>
 <div class="mu" style="margin-top:8px">Generated by the dashboard's own model from price, volume, derivatives, on-chain and sentiment data. Every recommendation is logged, checked after its hold period (5, 20 and 90 days) and fed back into the matrix grid. General information, not personal financial advice.</div>`
+}
+// Chart pattern line in the analyst report: short term reads the 4-hour chart, medium daily, long weekly.
+const ANPTF={ST:'4h',MT:'1d',LT:'1w'};
+function anPat(a,hz){
+  const tf=ANPTF[hz],p=patBest(a.s,tf);
+  if(!p||p.quality<50||p.state==='forming')return'';
+  const sg=Math.sign(patScore(p)||0);
+  return`<div style="margin-top:6px"><b>Chart pattern (${TFL[tf]}):</b> <span class="${sg>0?'up':sg<0?'dn':''}">${esc(p.name)} · ${patLbl(p)}</span>. ${patRead(p,tf)}</div>`
+}
+// ----- chart patterns across all coins (Decisions view)
+const ptBadge=p=>{
+  if(!p||p.quality<50)return'<span class="mu">–</span>';
+  const sg=Math.sign(patScore(p)||0),live=['breakout','retest','held','failed','lower','upper','about'].includes(p.state);
+  return`<span class="${sg>0?'up':sg<0?'dn':''}" style="${live?'font-weight:600':''}">${esc(p.name)}</span><br><span class="mu">${patLbl(p)} · ${p.quality}</span>`
+};
+function ptrCard(){
+  if(!Object.keys(PAT).length)return'';
+  const rows=A.filter(a=>PAT[a.s]).map(a=>`<tr data-s="${a.s}" data-open="1" style="cursor:pointer"><td><b>${a.s}</b></td>${['4h','1d','1w'].map(iv=>`<td style="text-align:left">${ptBadge(patBest(a.s,iv))}</td>`).join('')}</tr>`).join('');
+  const live=[];
+  A.forEach(a=>['4h','1d','1w'].forEach(iv=>{
+    const p=patBest(a.s,iv);
+    if(p&&p.quality>=60&&['breakout','retest','held','failed'].includes(p.state))live.push({a,iv,p})
+  }));
+  live.sort((x,y)=>({held:0,failed:1,retest:2,breakout:3}[x.p.state]-{held:0,failed:1,retest:2,breakout:3}[y.p.state])||y.p.quality-x.p.quality);
+  const li=live.slice(0,6).map(({a,iv,p})=>`<li><b>${a.s}</b> ${TFL[iv]}: ${patRead(p,iv)}</li>`).join('');
+  return`<div class="card sc" id="ptrc"><h2>Chart patterns across your coins</h2>${li?`<ul style="margin:0 0 8px;padding-left:18px">${li}</ul>`:'<div class="mu" style="margin-bottom:6px">No breakout or retest in play right now.</div>'}<table><tr><th>Coin</th><th>4-hour</th><th>Daily</th><th>Weekly</th></tr>${rows}</table><div class="mu" style="margin-top:6px">Wedges, triangles, flags and trend channels, found automatically. Green points up, red down. Tap a coin to see the pattern on its chart. A pattern only counts after a close beyond its line; the retest decides whether it held or failed.</div></div>`
+}
+// ----- chart pattern track record (Model view)
+function ptqCard(){
+  const B=ST_.patbt;
+  if(!B||!B.res)return'<div class="card sc" id="ptqc"><h2>Chart patterns: track record</h2><div class="mu">Calculated after the first full refresh.</div></div>';
+  const R=B.res,ev=['breakout','held','rfail','bfail','lower','upper'],cell=(r,j)=>r?`${Math.round(r.hit[j]*100)}% <span class="mu">(${r.avg[j]>=0?'+':''}${(r.avg[j]*100).toFixed(1)}%)</span>`:'–';
+  const tbl=tf=>`<tr><th colspan="6" style="text-align:left">${tf==='4h'?'4-hour':'Daily'} charts</th></tr>`+ev.map(e=>{
+    const r=R[tf+'|all|'+e],fams=['wedge','triangle','flag','channel'].map(fm=>R[tf+'|'+fm+'|'+e]).map((q,k)=>q&&q.n>=8?`${['wedges','triangles','flags','channels'][k]} ${Math.round(q.hit[1]*100)}% (${q.n})`:null).filter(Boolean).join(' · ');
+    return`<tr><td style="text-align:left">${PEVN[e][0].toUpperCase()+PEVN[e].slice(1)}</td><td class="n">${r?r.n:0}</td><td class="n">${cell(r,0)}</td><td class="n">${cell(r,1)}</td><td class="n">${r&&r.n>=8?(cl_(1+3*(r.hs[1]-.5),.25,1.5)).toFixed(2)+'×':'1.00× (too few)'}</td><td style="text-align:left" class="mu">${fams||'–'}</td></tr>`
+  }).join('');
+  return`<div class="card sc" id="ptqc"><h2>Chart patterns: track record and weighting</h2><table><tr><th style="text-align:left">Event</th><th>Cases</th><th>Right after short hold</th><th>Right after long hold</th><th>Weight in the model</th><th style="text-align:left">By pattern type (long hold)</th></tr>${tbl('4h')}${tbl('1d')}</table><div class="mu" style="margin-top:6px">Every pattern event on every coin's history (${B.n} events, ${B.coins} coins), found bar by bar with only the data available at that bar. "Right" means price moved the expected way: up after a bullish break or a held retest, against the break after a failure, up from channel support, down from channel resistance. Holds: 4-hour 1 and 5 days, daily 5 and 20 days; returns after 0.2% costs. The live pattern signal is multiplied by the weight shown (0.25× when such events usually failed, up to 1.5×). Updated daily ${new Date(B.t).toLocaleString()}.</div></div>`
 }
 function anCard(a,x){
   return`<div class="card" id="ancard"><div class="hd" style="margin:0 0 4px"><h2 style="margin:0">Crypto analyst report · ${esc(a.n)} (${a.s})</h2><span class="mu">${new Date().toLocaleDateString()} · ${f(x.p)} USDT <button data-rep="${a.s}" style="padding:2px 8px;font-size:12px">Download</button></span></div>${anBody(a,x,false)}</div>`
@@ -2785,4 +2869,4 @@ function cidErr(m){
     b.appendChild(d)
   }
 }
-const CID_UI_VER='6.1';
+const CID_UI_VER='6.2';

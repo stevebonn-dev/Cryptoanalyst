@@ -1,8 +1,22 @@
-# Crypto Intelligence Dashboard v6.1
+# Crypto Intelligence Dashboard v6.2
 
 A personal crypto dashboard (installable web app) on GitHub Pages, with an hourly **server loop** on GitHub Actions. It works the same on iPad and iPhone, keeps running when Binance is unavailable, and keeps testing and improving its own recommendations.
 
 > Model output from public market data. This is not financial advice.
+
+## New in v6.2: chart patterns end to end
+
+- **Recognised automatically** on 1-hour, 4-hour, daily and weekly charts: rising and falling wedges, ascending, descending and symmetrical triangles, bull and bear flags, and **trend channels** (ascending, descending and horizontal).
+- **Full life cycle:** forming → about to break → **breakout** (a close beyond the line) → **retest** of the broken line → **retest held** (price moved on) or **retest failed** / breakout failed (back inside the pattern, a trap). In channels: at channel support, inside, at channel resistance.
+- **Drawn on the chart** (Patterns layer): both lines, the channel midline, a flag's pole, and markers at the bar where it happened: ▲/▼ break, retest, ✓ held, ✗ failed. The strongest pattern is labelled; a second good one is drawn faintly.
+- **Track record:** every pattern event on every coin's 4-hour and daily history is found bar by bar (using only data available at that bar) and checked after a fixed hold. The Model tab shows how often breakouts, held retests, failed retests and channel touches were right, per pattern type.
+- **In the model:** the pattern signal feeds the short-term (4-hour) and medium-term (daily) scores and the action matrix's momentum axis, weighted by its own track record (0.25× when such events usually failed, up to 1.5×). A held retest is the strongest signal and a failed retest flips the signal.
+- **In the recommendations:** the analyst report shows the pattern per horizon (short term 4-hour, medium daily, long weekly) with its track record. Pattern levels, targets and stops join the support and resistance zones, and the Decisions tab has a pattern overview across all coins.
+- **Alerts:** breakouts, retests that held or failed, and failed breakouts on 4-hour, daily and weekly charts (1-hour is too noisy for the phone). Daily and weekly charts also alert when a high-quality pattern is about to break or price reaches a channel line. The daily briefing lists daily and weekly patterns.
+- **Sync:** *Join and share this device's coins and positions* lets the device that holds your data join a sync started elsewhere without losing anything.
+- Fixed: SFP alerts showed the grade in lower case ("confirmed a"); they now read "confirmed (grade A)".
+- **Server safety net:** GitHub's hourly schedule is best effort and can skip runs. When the server data is more than 100 minutes old, a device that has the token starts one server run (at most once an hour).
+- 148 automated checks, including no look-ahead in the pattern track record.
 
 ## Fixed in v6.1
 
