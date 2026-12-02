@@ -1,0 +1,173 @@
+# Server loop workflow. Source copy: setup/workflows/loop.yml - the dashboard's "Install / update server workflows"
+# button copies it to .github/workflows/loop.yml (GitHub's web upload cannot add the hidden .github folder).
+#
+# Hourly server loop for the Crypto Intelligence Dashboard:
+#   1. engine self-test on synthetic data (a broken index.html never touches your data)
+#   2. one full analysis cycle with run.py (same engine as the page, headless Chromium)
+#   3. commit data/ so GitHub Pages serves fresh state to the dashboard
+#   4. phone alerts (ntfy / Telegram): live signals, model-health warnings, daily briefing,
+#      and a "server loop failed" alert if anything above breaks
+#
+# If you run the loop on your own server outside the US (see server/README_SERVER.md), this workflow becomes
+# the automatic FALLBACK: it skips while your server reported within the last 100 minutes and takes over
+# (with a phone warning) when it stops.
+#
+# Secrets (Settings -> Secrets and variables -> Actions -> Secrets), all optional:
+#   NTFY_TOPIC, NTFY_TOKEN, TELEGRAM_TOKEN, TELEGRAM_CHAT_ID
+#   CID_SYNC_KEY  your device-sync passphrase: the server then uses your synced coins, positions and alert choices
+# Variables (same page -> Variables tab), all optional:
+#   DIGEST_HOUR (default 8, "off" to disable), DIGEST_TZ (default Europe/Berlin), DASHBOARD_URL
+
+name: Server loop
+
+on:
+  schedule:
+    - cron: "17 * * * *"          # hourly at :17 (fewer delayed runs than at :00)
+  workflow_dispatch:
+    inputs:
+      test_alert:
+        description: "Only send a test phone alert"
+        type: boolean
+        default: false
+      dry_run:
+        description: "Analyse but send no notifications"
+        type: boolean
+        default: false
+      force:
+        description: "Run even if your own server is active"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write                  # commit data/
+  pages: write                     # request a Pages rebuild
+
+concurrency:
+  group: server-loop               # never two runs at once (no conflicts on state.json)
+  cancel-in-progress: false
+
+env:
+  NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+  NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+  TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+  TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+  CID_SYNC_KEY: ${{ secrets.CID_SYNC_KEY }}
+  DIGEST_HOUR: ${{ vars.DIGEST_HOUR || '8' }}
+  DIGEST_TZ: ${{ vars.DIGEST_TZ || 'Europe/Berlin' }}
+  DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Send test alert only
+        if: ${{ inputs.test_alert }}
+        run: python run.py --test-alert
+
+      - name: Check that the installed workflows match setup/workflows
+        if: ${{ !inputs.test_alert }}
+        run: |
+          stale=""
+          for f in loop.yml test.yml; do
+            if [ -f "setup/workflows/$f" ] && ! cmp -s "setup/workflows/$f" ".github/workflows/$f"; then stale="$stale $f"; fi
+          done
+          if [ -n "$stale" ]; then
+            echo "::warning::Newer workflow files in setup/workflows:$stale. Open the dashboard > Settings > Install / update server workflows."
+            echo "### Workflow update available:$stale - tap *Install / update server workflows* in the dashboard settings" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Skip while your own server is active
+        id: gate
+        if: ${{ !inputs.test_alert }}
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          python - <<'EOF'
+          import datetime as dt, json, os
+          skip = False
+          try:
+              L = json.load(open("data/latest.json"))
+              age = (dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(L["updated"])).total_seconds() / 60
+              src = L.get("source", "github")
+              print(f"last run: {src}, {age:.0f} min ago")
+              if src == "vps":
+                  if age < 100 and os.environ.get("FORCE") != "true":
+                      skip = True
+                      print("Your own server is active - nothing to do.")
+                  elif age >= 100:
+                      open(os.environ["GITHUB_ENV"], "a").write("CID_TAKEOVER=1\n")
+                      print("Your own server stopped reporting - GitHub takes over.")
+                  else:
+                      print("Forced run while your own server is active.")
+          except Exception as e:
+              print("no previous run:", e)
+          open(os.environ["GITHUB_OUTPUT"], "a").write(f"skip={'true' if skip else 'false'}\n")
+          EOF
+
+      - name: Set up Node
+        if: ${{ !inputs.test_alert && steps.gate.outputs.skip != 'true' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Engine self-test (synthetic data, no network)
+        if: ${{ !inputs.test_alert && steps.gate.outputs.skip != 'true' }}
+        run: node tests/engine_test.js
+
+      - name: Install Python packages
+        if: ${{ !inputs.test_alert && steps.gate.outputs.skip != 'true' }}
+        run: pip install -r requirements.txt
+
+      - name: Cache headless browser
+        if: ${{ !inputs.test_alert && steps.gate.outputs.skip != 'true' }}
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
+
+      - name: Install headless Chromium
+        if: ${{ !inputs.test_alert && steps.gate.outputs.skip != 'true' }}
+        run: python -m playwright install --with-deps chromium
+
+      - name: Run analysis cycle
+        if: ${{ !inputs.test_alert && steps.gate.outputs.skip != 'true' }}
+        run: python run.py ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      - name: Commit data
+        if: ${{ !inputs.test_alert && steps.gate.outputs.skip != 'true' }}
+        id: commit
+        run: |
+          git config user.name  "cid-server-loop"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "No data changes."; echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          git commit -q -m "Server loop $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3; do
+            git pull --rebase -q -X theirs origin "${GITHUB_REF_NAME}" && git push -q origin "HEAD:${GITHUB_REF_NAME}" && break
+            echo "Push failed, retry $i"; sleep $((i*5))
+          done
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      # Pushes made with GITHUB_TOKEN may not trigger a Pages rebuild on branch-based Pages.
+      - name: Request GitHub Pages rebuild
+        if: ${{ steps.commit.outputs.changed == 'true' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/pages/builds" --silent || true
+
+      - name: Alert on failure
+        if: ${{ failure() }}
+        run: python run.py --notify-failure "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

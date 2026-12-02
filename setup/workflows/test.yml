@@ -1,1 +1,37 @@
+# Tests workflow. Source copy: setup/workflows/test.yml (installed to .github/workflows/ by the dashboard button).
+# Runs the engine test suite whenever the code changes (push or pull request),
+# so a broken edit to index.html or run.py is caught before the hourly loop uses it.
 
+name: Tests
+
+on:
+  push:
+    paths: ["index.html", "markets.js", "engine.js", "ui.js", "run.py", "tests/**", "server/**", "setup/**", ".github/workflows/**"]
+  pull_request:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Engine tests (fallback exchanges, sync, no look-ahead, walk-forward, learning, alerts, render)
+        run: node tests/engine_test.js
+      - name: run.py compiles and starts
+        run: |
+          python -m py_compile run.py
+          python run.py --help > /dev/null
+      - name: Server scripts are valid shell
+        run: bash -n server/setup_server.sh && bash -n server/cid-loop.sh
+      - name: JSON files are valid
+        run: python -c "import json;[json.load(open(f)) for f in ('config.json','manifest.json')];print('ok')"
