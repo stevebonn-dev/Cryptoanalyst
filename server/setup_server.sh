@@ -61,6 +61,8 @@ read -rp "ntfy topic (same as the NTFY_TOPIC GitHub secret; blank = no ntfy): " 
 read -rp "Telegram bot token (blank = no Telegram): " TG_TOKEN
 TG_CHAT=""; [ -n "$TG_TOKEN" ] && read -rp "Telegram chat id: " TG_CHAT
 read -rp "Daily briefing hour, Berlin time [8, or off]: " DIGEST; DIGEST=${DIGEST:-8}
+read -rsp "X API bearer token for the X feed (blank = no X feed): " XTOK; echo
+read -rsp "Device-sync passphrase (same as CID_SYNC_KEY, blank = skip): " SYNCK; echo
 OWNER_LC=$(echo "${REPO%%/*}" | tr '[:upper:]' '[:lower:]'); NAME=${REPO#*/}
 DASH="https://${OWNER_LC}.github.io/${NAME}/"
 
@@ -89,7 +91,7 @@ if [ -d "$APP_DIR/.git" ]; then
 else
   sudo -u "$APP_USER" git clone -q -b "$BRANCH" "https://github.com/$REPO.git" "$APP_DIR" || die "clone failed - check repo name and token"
 fi
-[ -f "$APP_DIR/run.py" ] && [ -f "$APP_DIR/engine.js" ] || die "run.py / engine.js not found in the repo - upload the v4 files first"
+[ -f "$APP_DIR/run.py" ] && [ -f "$APP_DIR/engine.js" ] || die "run.py / engine.js not found in the repo - upload the dashboard files first"
 
 say "5/6 Python environment and headless Chromium (takes a few minutes)"
 sudo -u "$APP_USER" python3 -m venv "$APP_HOME/venv"
@@ -106,6 +108,8 @@ NTFY_TOPIC=$NTFY
 TELEGRAM_TOKEN=$TG_TOKEN
 TELEGRAM_CHAT_ID=$TG_CHAT
 DIGEST_HOUR=$DIGEST
+X_BEARER_TOKEN=$XTOK
+CID_SYNC_KEY=$SYNCK
 DIGEST_TZ=Europe/Berlin
 DASHBOARD_URL=$DASH
 EOF
