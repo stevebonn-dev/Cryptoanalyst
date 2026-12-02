@@ -1,0 +1,12 @@
+{
+ "v": 1,
+ "t": 1796220867756,
+ "enc": {
+  "alg": "AES-256-GCM",
+  "kdf": "PBKDF2-SHA256",
+  "it": 250000,
+  "salt": "pkrfgM3jTCFec921le4wXw==",
+  "iv": "vggR95eruyaYp3nO",
+  "ct": "d86h1hgsPnWvpu2AS3Jcu0vGoFuAIkJv1Ydh/OSYjGiuXV+XygtwodhLowDe0fbxSyaNWr6H3pG+tnBs+v2FyA57YEiKX8bwipnF4p2RaYe4dZyCvpcdGsmRhSZG76kvVX79Id7KxeNijCLLmCTwESqrsENZvXH3+guWR8o9y5BY6VYv59JpQ/MrY5r8LLg0nGiE9YWPAiGxe4FwmE31x7WwP0D28OnqvBOSm3tNQhS9dbQCxD4WjS7u9Yc58Q0xYVEHmfSWHY4hJRH7ycEHG8QkeBXf9+A2k+l0L2YBDd7+Ab64mLQBzP6i2EFm7vzNUBcYTVZTu9UB68Bv"
+ }
+}
