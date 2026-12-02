@@ -3,7 +3,8 @@
 // Loads the scripts listed in index.html (markets.js, engine.js, ui.js) and checks the full server and browser cycle on
 // synthetic data, every exchange fallback (Coinbase, Kraken, Kraken Futures, Bybit, OKX, Hyperliquid), GitHub-server
 // rules, circuit breakers, walk-forward integrity, NO LOOK-AHEAD, overfitting guard, self-learning weights, alert filters,
-// encrypted device sync (iPad <-> iPhone <-> server) and the workflow installer.
+// encrypted device sync (iPad <-> iPhone <-> server), the workflow installer, the action matrix (no look-ahead, backtest,
+// self-tuning grid), analyst reports, the chart crosshair and the X feed (48-hour window, HTML escaping).
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const WCRYPTO=globalThis.crypto&&globalThis.crypto.subtle?globalThis.crypto:require('crypto').webcrypto;
@@ -107,7 +108,7 @@ const el=()=>({textContent:'',innerHTML:'',value:'',checked:false,style:{},datas
 function env(search,winExtra){const store={},ELS={},doc={getElementById:id=>ELS[id]||(ELS[id]=el()),querySelectorAll:()=>[],createElement:()=>el(),addEventListener(){},activeElement:null,hidden:false,body:el()};
  return{doc,win:Object.assign({},winExtra||{}),ls:{getItem:k=>k in store?store[k]:null,setItem:(k,v)=>{store[k]=String(v)},removeItem:k=>{delete store[k]}},store,ELS,loc:{search,hostname:'',pathname:'/'}}}
 const ARGS='document,window,localStorage,location,fetch,navigator,WebSocket,addEventListener,requestAnimationFrame,devicePixelRatio,innerHeight,setInterval,Notification,Blob,URL,crypto';
-const EXPORTS=';return{loadAll,render,AN,RAW,GX,BT,get LASTOK(){return LASTOK},get ST_(){return ST_},set ST_(v){ST_=v},cidExport,gInd,gWalk,fLearn,pk,notify,CFG,W,MK,SY,syEnable,syJoin,syncNow,syInbox,cfgSave,get A(){return A},ghWorkflows}';
+const EXPORTS=';return{loadAll,render,AN,RAW,GX,BT,get LASTOK(){return LASTOK},get ST_(){return ST_},set ST_(v){ST_=v},cidExport,gInd,gWalk,fLearn,pk,notify,CFG,W,MK,SY,syEnable,syJoin,syncNow,syInbox,cfgSave,get A(){return A},ghWorkflows,MX:()=>MX,MXB:()=>MXB,MXC,XD,mxCore,mxCls,mxClsH,mxRefresh,mxTune,mxBacktest,XF,xfCard,xfPosts,xfMentions,drawChart,xhDraw,setView,get CHM(){return CHM},set CXH(v){CXH=v},anBody,pfSig,pfReplay,MXREC,get VIEW(){return VIEW}}';
 let APP,ENGONLY;try{
  APP=vm.runInThisContext('(function('+ARGS+'){\n'+srcs.map(s=>code[s]).join('\n')+'\n'+EXPORTS+'})',{filename:'app-bundle.js'});
  ENGONLY=vm.runInThisContext('(function('+ARGS+'){\n'+code['markets.js']+'\n'+code['engine.js']+'\n;return{W,analyze}})',{filename:'engine.js'});
@@ -212,6 +213,44 @@ async function runTests(){
  ok(/up to date/.test(r2)&&!/installed|updated/.test(r2),'second run finds them up to date',r2);
  GH['setup/workflows/loop.yml']={content:B64E('name: Server loop v2\n'),sha:'w3'};const r3=await iPad.api.ghWorkflows();
  ok(/loop.yml updated/.test(r3)&&B64D(GH['.github/workflows/loop.yml'].content)==='name: Server loop v2\n','changed workflow is updated in place',r3);
+
+ // ================= 8. action matrix, analyst report, crosshair, X feed =================
+ const MXA_=['BREAKOUT','BUY','HOLD','TRIM','SELL'];
+ scn();const M1=await headless(),A1=M1.D&&M1.D.latest?M1.D.latest.assets:{},api=M1.S.api;
+ ok(Object.keys(A1).length===3&&Object.values(A1).every(a=>a.mx&&['ST','MT','LT'].every(h=>a.mx[h]&&MXA_.includes(a.mx[h].a)&&Math.abs(a.mx[h].x)<=1&&Math.abs(a.mx[h].y)<=1)),'matrix: every coin has a position and recommendation per horizon',A1.BTC&&JSON.stringify(A1.BTC.mx));
+ const MB=api.MXB();ok(['ST','MT','LT'].every(h=>MB.res[h]&&MB.res[h].os&&MB.res[h].os.n>0&&isFinite(MB.res[h].os.ic)),'matrix backtest scored on the unseen last 12 months',['ST','MT','LT'].map(h=>h+' n='+MB.res[h].os.n+' IC '+MB.res[h].os.ic.toFixed(3)).join(', '));
+ ok(['ST','MT','LT'].every(h=>[.1,.15,.2,.25,.3,.35,.4].includes(MB.th[h].tx)&&[.1,.15,.2,.25,.3,.35,.4].includes(MB.th[h].ty)),'matrix grid chosen from the allowed range',JSON.stringify(MB.th));
+ ok(['ST','MT','LT'].every(h=>!(MB.res[h].score>=70)),'random-walk data does not get a high matrix quality (overfitting guard)',['ST','MT','LT'].map(h=>MB.res[h].score).join('/'));
+ {const raw=series('BTCUSDT','1d',1000).map(api.pk),Gf=api.gInd(raw,null),full=api.mxCore(raw,{ST:Gf.G.ST,MT:Gf.G.MT});let mx=0,where='';
+  for(const m of[650,800,930]){const tr=raw.slice(0,m),Gt=api.gInd(tr,null),cut=api.mxCore(tr,{ST:Gt.G.ST,MT:Gt.G.MT});for(const hz of['ST','MT','LT'])for(let i=220;i<m;i++){for(const ax of['x','y']){const d=Math.abs((full[hz][ax][i]||0)-(cut[hz][ax][i]||0));if(d>mx){mx=d;where=hz+ax+'@'+i+'/'+m}}}}
+  ok(mx<1e-9,'no look-ahead in the matrix coordinates',mx?('max diff '+mx.toExponential(2)+' at '+where):'identical')}
+ ok(api.mxClsH(.22,0,{tx:.2,ty:.25},'HOLD')==='HOLD'&&api.mxClsH(.4,0,{tx:.2,ty:.25},'HOLD')==='BUY','hysteresis keeps a call near the boundary, switches when clearly crossed');
+ {const now=Date.now(),p=api.XD.BTC.p;api.ST_.mx.log.push({s:'BTC',hz:'ST',t:now-6*864e5,p:p/1.05,x:.5,y:0,a:'BUY',atrp:.03,q:null,tag:'t1'},{s:'BTC',hz:'ST',t:now-6*864e5,p:p/1.05,x:-.5,y:-.5,a:'SELL',atrp:.03,q:null,tag:'t2'});api.mxRefresh(now);
+  const r1=api.ST_.mx.log.find(r=>r.tag==='t1'),r2=api.ST_.mx.log.find(r=>r.tag==='t2');ok(r1&&r1.hit===1&&r1.q>50&&r2&&r2.hit===0&&r2.q<50,'live loop scores calls after the hold period (buy before a rise right, sell wrong)',r1&&('q '+r1.q+' / '+r2.q))}
+ {const keep=api.ST_.mx,r=rng(11),L=[];for(let i=0;i<320;i++){const x=r()*2-1,y=r()*2-1,nm=(Math.abs(x)>.35?1.6*Math.sign(x):-.9*Math.sign(x))+(r()-.5)*.6;L.push({s:'BTC',hz:'ST',t:NOW-(320-i)*864e5,x,y,a:'HOLD',nm,q:50,hit:1})}
+  api.MXB().th.ST={tx:.1,ty:.4};api.ST_.mx={log:L,tune:{},last:{}};api.mxTune();const T1=api.ST_.mx.tune.ST;
+  ok(T1.adopt===true&&T1.th.tx>=.25,'live loop adopts a better grid when it wins on the newest calls',T1.icBase!=null?`IC ${T1.icBase.toFixed(3)} -> ${T1.icNew.toFixed(3)}, grid ±${T1.th.tx}/±${T1.th.ty}`:'');
+  L.forEach(q=>q.nm=(r()-.5)*2);api.mxTune();ok(api.ST_.mx.tune.ST.adopt===false,'pure-noise results keep the current grid');api.ST_.mx=keep;api.mxBacktest()}
+ {const sg=api.pfSig(),mxn=api.MX();ok(sg.BTC&&sg.BTC.inv===api.MXREC[mxn.BTC.LT.a]&&sg.BTC.trd===api.MXREC[mxn.BTC.MT.a],'paper portfolio follows the analyst recommendations',sg.BTC&&sg.BTC.inv+' / '+sg.BTC.trd)}
+ {const Rp=await api.pfReplay(200);ok(!!Rp&&Rp.curve.length>100,'historical replay of the recommendations runs',Rp&&Rp.curve.length+' days')}
+ scn();const V=start('');for(let i=0;i<600&&!V.api.LASTOK;i++)await sleep(250);
+ ok(V.api.VIEW==='decide','dashboard opens in the simple Decisions view');
+ ok(/<svg/.test(V.E.ELS.mxc.innerHTML)&&['BTC','ETH','SOL'].every(s=>V.E.ELS.mxc.innerHTML.includes('data-s="'+s+'"')),'action matrix chart with every coin (tappable)');
+ ok(/Accumulate:/.test(V.E.ELS.ans.innerHTML)&&/Sell:/.test(V.E.ELS.ans.innerHTML),'analyst summary lists what to accumulate, hold, trim and sell');
+ let ve=null;try{V.api.setView('coin')}catch(e){ve=e.stack.split('\n').slice(0,3).join(' | ')}ok(!ve,'switch to the coin view without errors',ve||'');
+ const dh=V.E.ELS.det.innerHTML;ok(/Crypto analyst report/.test(dh)&&/Short term · 1–7 days/.test(dh)&&/Medium term · 1–4 weeks/.test(dh)&&/Long term · 1–6 months/.test(dh),'analyst report with short, medium and long term');
+ ok(/What to do:/.test(dh)&&/Backtest, last 12 months/.test(dh)&&/confidence \d+%/.test(dh),'report has a plan, confidence and track record per horizon');
+ ok(/class="advx"/.test(dh)&&/Show advanced analysis/.test(dh),'advanced analysis tucked behind a toggle');
+ const xB=V.api.AN.BTC;await V.api.drawChart(xB);const CH_=V.api.CHM;ok(!!CH_&&CH_.s==='BTC','chart records its price/time mapping for the crosshair');
+ if(CH_){V.api.CXH={px:300,py:CH_.T,lock:true};const h1=V.api.xhDraw();V.api.CXH={px:300,py:CH_.Ht-CH_.B,lock:true};const h2=V.api.xhDraw();V.api.CXH={px:300,py:(CH_.T+CH_.Ht-CH_.B)/2,lock:false};const h3=V.api.xhDraw();
+  ok(h1&&Math.abs(h1.price/CH_.hi-1)<1e-9&&h2&&Math.abs(h2.price/CH_.lo-1)<1e-9&&h3&&Math.abs(h3.price/((CH_.hi+CH_.lo)/2)-1)<1e-9,'crosshair reads the exact price at the cursor height',h3&&h3.price.toFixed(2));
+  ok(/cursor/.test(V.E.ELS.xh.innerHTML),'crosshair updates the readout line');V.api.CXH={px:CH_.Wd-5,py:50};ok(V.api.xhDraw()===null,'no crosshair over the price axis')}
+ V.api.CFG.xf=['alice','bob'];V.api.XF.data={updated:new Date().toISOString(),users:{alice:{name:'Alice',posts:[{id:'111',t:new Date(Date.now()-36e5).toISOString(),text:'BTC breakout soon <script>alert(1)</script> and $ETH looks strong https://example.com/x',likes:3,rts:1,replies:0},{id:'112',t:new Date(Date.now()-50*36e5).toISOString(),text:'old post from three days ago'}]},bob:{name:'Bob',posts:[{id:'113',t:new Date(Date.now()-2*36e5).toISOString(),text:'Watching SOL'}]}}};
+ V.api.setView('xfeed');const xh=V.E.ELS.xf.innerHTML,xt=xh.replace(/<[^>]+>/g,'');
+ ok(!/<script>alert/.test(xh)&&/&lt;script&gt;/.test(xh),'X feed escapes post text (no script injection)');
+ ok(!/old post/.test(xt)&&/BTC breakout soon/.test(xt)&&/Watching SOL/.test(xt)&&/Alice/.test(xt)&&/Bob/.test(xt),'X feed shows only the last 48 hours, per person');
+ ok(V.api.xfMentions('BTC to the moon, $eth too').join(',')==='BTC,ETH'&&V.api.xfPosts('alice',48).length===1,'coin mentions detected; per-person filter works');
+ ok(/x\.com\/alice\/status\/111/.test(xh),'each post links to X');
  await sleep(300);return{FAIL,RES}}
 
 setTimeout(()=>{console.error('FAIL test suite timed out');process.exit(1)},290000).unref();
