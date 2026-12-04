@@ -5,7 +5,8 @@
 // rules, circuit breakers, walk-forward integrity, NO LOOK-AHEAD, overfitting guard, self-learning weights, alert filters,
 // encrypted device sync (iPad <-> iPhone <-> server), the workflow installer, the action matrix (no look-ahead, backtest,
 // self-tuning grid), analyst reports, the chart crosshair, the X feed (48-hour window, HTML escaping) and chart patterns
-// (wedges, channels, breakout -> retest -> held/failed, track record without look-ahead, alerts).
+// (wedges, channels, breakout -> retest -> held/failed, track record without look-ahead, alerts) and the Bitcoin halving
+// cycle (timing windows without look-ahead, phases, IFISH, alerts, charts, reports).
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const WCRYPTO=globalThis.crypto&&globalThis.crypto.subtle?globalThis.crypto:require('crypto').webcrypto;
@@ -110,7 +111,7 @@ const el=()=>({textContent:'',innerHTML:'',value:'',checked:false,style:{},datas
 function env(search,winExtra){const store={},ELS={},LIS={},doc={getElementById:id=>ELS[id]||(ELS[id]=el()),querySelectorAll:()=>[],createElement:()=>el(),addEventListener:(t,f)=>{(LIS[t]=LIS[t]||[]).push(f)},activeElement:null,hidden:false,body:el()};
  return{LIS,doc,win:Object.assign({},winExtra||{}),ls:{getItem:k=>k in store?store[k]:null,setItem:(k,v)=>{store[k]=String(v)},removeItem:k=>{delete store[k]}},store,ELS,loc:{search,hostname:'',pathname:'/'}}}
 const ARGS='document,window,localStorage,location,fetch,navigator,WebSocket,addEventListener,requestAnimationFrame,devicePixelRatio,innerHeight,setInterval,Notification,Blob,URL,crypto';
-const EXPORTS=';return{loadAll,render,AN,RAW,GX,BT,get LASTOK(){return LASTOK},get ST_(){return ST_},set ST_(v){ST_=v},cidExport,gInd,gWalk,fLearn,pk,notify,CFG,W,MK,SY,syEnable,syJoin,syncNow,syInbox,cfgSave,get A(){return A},ghWorkflows,MX:()=>MX,MXB:()=>MXB,MXC,XD,mxCore,mxCls,mxClsH,mxRefresh,mxTune,mxBacktest,XF,xfCard,xfPosts,xfMentions,drawChart,xhDraw,setView,get CHM(){return CHM},set CXH(v){CXH=v},anBody,pfSig,pfReplay,MXREC,get VIEW(){return VIEW},patDetect,patScore,patLive,patBTrun,patBTAll,patAlerts,patDraw,patLbl,ptrCard,ptqCard,anPat,PAT,srvKick,get SRV(){return SRV},set SRV(v){SRV=v}}';
+const EXPORTS=';return{loadAll,render,AN,RAW,GX,BT,get LASTOK(){return LASTOK},get ST_(){return ST_},set ST_(v){ST_=v},cidExport,gInd,gWalk,fLearn,pk,notify,CFG,W,MK,SY,syEnable,syJoin,syncNow,syInbox,cfgSave,get A(){return A},ghWorkflows,MX:()=>MX,MXB:()=>MXB,MXC,XD,mxCore,mxCls,mxClsH,mxRefresh,mxTune,mxBacktest,XF,xfCard,xfPosts,xfMentions,drawChart,xhDraw,setView,get CHM(){return CHM},set CXH(v){CXH=v},anBody,pfSig,pfReplay,MXREC,get VIEW(){return VIEW},patDetect,patScore,patLive,patBTrun,patBTAll,patAlerts,patDraw,patLbl,ptrCard,ptqCard,anPat,PAT,srvKick,get SRV(){return SRV},set SRV(v){SRV=v},hvStats,HVC,hvWindows,hcBacktest,hcCompute,hvRng,hvUsd,hvPhaseAt,ifish,rsiArr,hcAlerts,HC:()=>HC,hcCard,drawHC}';
 let APP,ENGONLY;try{
  APP=vm.runInThisContext('(function('+ARGS+'){\n'+srcs.map(s=>code[s]).join('\n')+'\n'+EXPORTS+'})',{filename:'app-bundle.js'});
  ENGONLY=vm.runInThisContext('(function('+ARGS+'){\n'+code['markets.js']+'\n'+code['engine.js']+'\n;return{W,analyze}})',{filename:'engine.js'});
@@ -325,6 +326,43 @@ async function runTests(){
   await TAB.api.syJoin(PP,'iPad',true);PH2.api.CFG.gh={repo:'me/cid',br:'main'};await PH2.api.syJoin(PP,'iPhone');
   ok(PC.api.SY.st==='ok'&&TAB.api.SY.st==='ok'&&TAB.api.CFG.gh.tok==='T'&&PH2.api.SY.st==='ok'&&PH2.api.CFG.pos&&PH2.api.CFG.pos.SOL&&PH2.api.CFG.pos.SOL.e===150&&PH2.api.CFG.list&&PH2.api.CFG.list.length===2,'join and share: the device with the data keeps its coins and positions, and they reach the other devices',[PC.api.SY.err,TAB.api.SY.err,PH2.api.SY.err].filter(Boolean).join(' / '));
   GH=GHk}
+ // ================= 10. Bitcoin halving cycle: timing windows without look-ahead, phases, alerts, charts, reports =================
+ {scn();const HB=start('');for(let i=0;i<600&&!HB.api.LASTOK;i++)await sleep(250);const ha=HB.api,DY=864e5,U=s=>Date.parse(s+'T00:00:00Z');
+  const S3=ha.hvStats(ha.HVC,3);
+  ok(JSON.stringify(S3.hp)==='[526,548]'&&JSON.stringify(S3.pb)==='[410,363,376]'&&JSON.stringify(S3.bh)==='[542,513,516]','halving history: 526-548 days halving to peak, 363-410 peak to low, 513-542 low to next halving',JSON.stringify(S3));
+  ok(S3.dd.every(v=>v<-.75&&v>-.88),'past cycle lows were 77-87% below the peak (78.6%-87% Fibonacci zone)',S3.dd.map(v=>(v*100).toFixed(1)).join(' / '));
+  // no look-ahead: windows of cycle k do not change when later cycles change
+  let la=true;for(let k=1;k<4;k++){const w0=JSON.stringify(ha.hvWindows(ha.HVC,k,ha.HVC[k+1]?ha.HVC[k+1].H:U('2028-04-17')));
+   const C2=ha.HVC.map((c,i)=>i>k?{...c,P:c.H+99*DY,B:c.H+199*DY,pp:1,bp:.5}:i===k?{...c}:c);const w1=JSON.stringify(ha.hvWindows(C2,k,ha.HVC[k+1]?ha.HVC[k+1].H:U('2028-04-17')));if(w0!==w1)la=false}
+  ok(la,'halving windows use only cycles finished at the time (no look-ahead)');
+  const BTk=ha.hcBacktest(null),pk=BTk.map(r=>r.peak.hit),lw=BTk.filter(r=>r.low).map(r=>r.low.hit);
+  ok(pk[0]===false&&pk[1]===true&&pk[2]===true,'walk-forward: the 2017 peak was outside the window from the short 2013 cycle, the 2021 and 2025 peaks were inside',JSON.stringify(pk));
+  ok(lw.length===2&&lw.every(Boolean),'walk-forward: the 2018 and 2022 lows were inside the predicted buy windows',JSON.stringify(lw));
+  // a realistic path: halving Apr 2024 at 64k, peak Oct 2025 at 126k, now Dec 2026 at 50.5k
+  const now=U('2026-12-04'),wk=6048e5,K=[];for(let t=U('2017-08-14');t<=now;t+=wk){const pth=t<U('2024-04-20')?20000+44000*(t-U('2017-08-14'))/(U('2024-04-20')-U('2017-08-14')):t<U('2025-10-06')?64000+62000*(t-U('2024-04-20'))/(U('2025-10-06')-U('2024-04-20')):126000-75500*(t-U('2025-10-06'))/(now-U('2025-10-06'));K.push({t,o:pth*.99,h:pth*1.02,l:pth*.97,c:pth})}
+  const h1={d:U('2028-04-17'),src:'test'},X=ha.hcCompute(K,50500,now,h1,{ma200d:80000,fng:15});
+  ok(X.ok&&X.ph==='buy','Dec 2026 falls in the historical BUY window',X.ph+' '+ha.hvRng(X.w.buy));
+  ok(X.w.sell&&X.w.sell[0]===U('2024-04-20')+496*DY&&X.w.sell[1]===U('2024-04-20')+578*DY,'sell window = halving + 526-548 days ± 30',ha.hvRng(X.w.sell));
+  ok(X.zone&&Math.abs(X.zone[1]/(X.peak.p*.214)-1)<1e-9&&X.dd<-.55&&X.dd>-.65,'price zone 78.6%-87% below the peak, drawdown measured from the live peak',ha.hvUsd(X.zone[0])+' - '+ha.hvUsd(X.zone[1])+', dd '+(X.dd*100).toFixed(0)+'%');
+  ok(X.buyC.length>=2&&X.strong==='buy','timing window plus two confirmations (below 200-day average, extreme fear) gives a BUY confluence',X.buyC.join('; '));
+  const phs=[['2025-06-01','bull'],['2025-08-10','sellA'],['2025-10-01','sell'],['2026-03-01','bear'],['2026-08-15','buyA'],['2027-06-01','acc'],['2028-04-10','halv']].map(([d,e])=>[d,e,ha.hvPhaseAt(U(d),X.H0,X.H1,X.w)]);
+  ok(phs.every(q=>q[1]===q[2]),'phases through the cycle: bull, sell approaching, sell, bear, buy approaching, buy, accumulation, halving',phs.map(q=>q[0]+' '+q[2]).join(', '));
+  const cl=K.map(k=>k.c),fi=ha.ifish(cl).filter(v=>v!=null),rs=ha.rsiArr(cl,14).filter(v=>v!=null);
+  ok(fi.length>100&&fi.every(v=>v>=-1&&v<=1)&&rs.every(v=>v>=0&&v<=100),'IFISH stays within -1..+1 and RSI within 0..100');
+  // alerts: one status message, nothing while the phase holds, one message per change, one confluence message
+  const st0=ha.ST_.hc;ha.ST_.hc={};const a1=ha.hcAlerts(X,now),a2=ha.hcAlerts(X,now+36e5),Xs=ha.hcCompute(K,50500,U('2027-02-10'),h1,{}),a3=ha.hcAlerts(Xs,U('2027-02-10'));
+  ok(a1.length===2&&/now active/.test(a1[0])&&/BUY confluence/.test(a1[1])&&a2.length===0&&a3.length===1&&/accumulation/.test(a3[0]),'halving alerts: status once, nothing repeated, one per phase change',[a1.length,a2.length,a3.length].join('/')+' '+(a3[0]||'').slice(0,60));
+  ha.ST_.hc=st0;
+  // live cycle in the app: score only for BTC, card, charts and reports render
+  const hcB=ha.AN.BTC&&ha.AN.BTC.comp.hc,hcE=ha.AN.ETH&&ha.AN.ETH.comp.hc;
+  ok(ha.HC().ok&&typeof hcB==='number'&&isFinite(hcB)&&Math.abs(hcB)<=1&&hcE===undefined,'halving cycle score feeds the BTC long-term score only',String(hcB)+' / '+String(hcE));
+  const card=ha.hcCard('d');ok(/Bitcoin halving cycle/.test(card)&&!/undefined|NaN/.test(card),'halving cycle card renders without undefined or NaN');
+  let de=null;try{ha.drawHC('hcvd');ha.drawHC('hcvc')}catch(e){de=e.message}ok(!de,'cycle chart draws',de||'ok');
+  let ce=null;try{ha.setView('coin');await ha.drawChart(ha.AN.BTC)}catch(e){ce=e.message}ok(!ce,'main chart draws the halving layer',ce||'ok');
+  ha.render();const ov=HB.E.ELS['ov'].innerHTML;ok(/Halving cycle/.test(ov),'All coins table has a Halving cycle column');
+  const rep=ha.anBody(ha.A.find(a=>a.s==='BTC'),ha.AN.BTC,true);ok(/Bitcoin halving cycle/.test(rep)&&/Halving cycle:/.test(rep)&&!/undefined|NaN/.test(rep),'BTC analyst report and download include the halving cycle');
+  const ex=ha.cidExport();ok(ex.latest.assets.BTC.hc&&ex.latest.assets.BTC.hc.ph&&!ex.latest.assets.ETH.hc,'halving cycle exported for the daily phone briefing (BTC only)',JSON.stringify(ex.latest.assets.BTC.hc||{}).slice(0,120));
+ }
  await sleep(300);return{FAIL,RES}}
 
 setTimeout(()=>{console.error('FAIL test suite timed out');process.exit(1)},290000).unref();
