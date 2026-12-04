@@ -1,4 +1,4 @@
-/* Crypto Intelligence Dashboard - ui.js (v6.2)
+/* Crypto Intelligence Dashboard - ui.js (v6.3)
  * Rendering, charts, settings and the app controller. Needs engine.js to be loaded first.
  *   Controller  loadAll (refresh cycle), boot (browser + ?server=1 headless mode), stTick
  *   Views       setView: Decisions (action matrix, analyst summary) · Coin (analyst report, chart with crosshair) ·
@@ -167,7 +167,7 @@ function ofRedraw(){
     drawOFC(x)
   }
 }
-const LAY0={mwa:1,dmwa:1,zones:1,sr:1,walls:1,vwap:1,vp:1,pos:1,sig:1,gb:1,detail:0,h:1,ofc3:0,pat:1,sfp:1,ofau:1,vcv:1,vcr:1,vcc:1,lqb:1,lqm:1,lqp:1,ofdl:1,ofcv:1,ofoi:1,ofpv:1,ofperp:1,ofsg:1,ofdd:1,oftr:1,ofwl:1,ofpoc:1},CHH=[420,520,640];
+const LAY0={mwa:1,dmwa:1,zones:1,sr:1,walls:1,vwap:1,vp:1,pos:1,sig:1,gb:1,detail:0,h:1,ofc3:0,pat:1,sfp:1,ofau:1,vcv:1,vcr:1,vcc:1,lqb:1,lqm:1,lqp:1,hc:1,lqh:1,ofdl:1,ofcv:1,ofoi:1,ofpv:1,ofperp:1,ofsg:1,ofdd:1,oftr:1,ofwl:1,ofpoc:1},CHH=[420,520,640];
 const lay=k=>(CFG.lay&&CFG.lay[k]!=null)?CFG.lay[k]:LAY0[k];
 const chips=l=>l.map(([k,t,col])=>`<button data-ly="${k}" class="${lay(k)?'on':''}" style="padding:3px 8px;font-size:12px">${col?`<i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${col};margin-right:5px"></i>`:''}${t}</button>`).join('');
 function placeLabels(items,y0,y1,gap){
@@ -917,7 +917,7 @@ function lqCard(a){
   return`<div class="card sc"><h2>200-week MA and quantile regression</h2>${short}<div>${q.ma!=null?`The price is <b>${q.ratio>=1?((q.ratio-1)*100).toFixed(0)+'% above':((1-q.ratio)*100).toFixed(0)+'% below'}</b> its ${q.has200?'200-week':'since-listing'} average (${pr(q.ma)}), a multiple of ${q.ratio.toFixed(2)}x. Historically that multiple has been lower ${q.pct!=null?(q.pct*100).toFixed(0):'?'}% of the time.`:''}</div>
 <div style="margin-top:4px">Along its long-term growth channel (5% to 95% quantile lines), the price sits at about the <b>${(q.qpos*100).toFixed(0)}th</b> level${vd?`, so the long-term valuation looks <b>${vd}</b>`:''}.</div>
 <table style="margin-top:8px"><tr><th>Quantile line</th><th>5%</th><th>25%</th><th>50%</th><th>75%</th><th>95%</th><th>200W MA</th></tr><tr><td>Price today</td>${q.vals.map(v=>`<td class="n">${pr(v)}</td>`).join('')}<td class="n">${q.ma!=null?pr(q.ma):'n/a'}</td></tr></table>
-<div class="tabs wrap" style="margin:10px 0 8px">${chips([['lqb','Quantile bands','#7cd6ff'],['lqm','200W MA','#f2c94c'],['lqp','Projection','#8e9bb3']])}</div><canvas id="lq" style="height:380px"></canvas>
+<div class="tabs wrap" style="margin:10px 0 8px">${chips([['lqb','Quantile bands','#7cd6ff'],['lqm','200W MA','#f2c94c'],['lqp','Projection','#8e9bb3']].concat(a.s==='BTC'?[['lqh','Halving cycle','#3fb6a8']]:[]))}</div><canvas id="lq" style="height:380px"></canvas>
 <div class="mu">Quantile regression fits lines through the weekly closing prices so that about 5%, 25%, 50%, 75% and 95% of weeks fall below each line (log price against log time). Dashed lines extend 26 weeks ahead as a rough guide, not a forecast. The chart uses a logarithmic price scale.</div></div>`
 }
 async function drawVC(x){
@@ -1196,6 +1196,371 @@ function drawLQ(x){
     const i=Math.min(n-1,Math.floor((n-1)*r));
     g.fillText(new Date(q.t[i]).toLocaleDateString([],{year:'2-digit',month:'short'}),L+r*(Wd-Rr-L)*(n/tot)-(r===1?40:0),Ht-3)
   })
+  if(lay('lqh')&&x.a.s==='BTC')hvLQ(g,q,X,Y,L,Wd-Rr,T,Ht-B,tot)
+}
+// ----- Bitcoin halving cycle (v6.3): card, cycle chart, overlays for the main and long-term charts, report lines
+const hvPill=(ph,small)=>`<span class="pill" style="background:${HVPH[ph].col};color:#0e1420;font-weight:600;${small?'font-size:11px;padding:1px 6px;min-width:0':''}">${HVPH[ph].lab}</span>`;
+const hvMon=t=>new Date(t).toLocaleDateString('en-GB',{month:'short',year:'numeric',timeZone:'UTC'}).toUpperCase();
+const hvPc=v=>v==null?'n/a':(v>=0?'+':'')+(v*100).toFixed(0)+'%';
+function hvSvg(X){
+  const W=760,Hh=64,t0=X.H0,t1=X.H1,xs=t=>8+(t-t0)/(t1-t0)*(W-16),segs=[];
+  let prev=null,st=t0;
+  for(let t=t0;t<=t1;t+=3*HVDAY){
+    const ph=hvPhaseAt(t,X.H0,X.H1,X.w);
+    if(ph!==prev){
+      if(prev)segs.push([st,t,prev]);
+      prev=ph;
+      st=t
+    }
+  }
+  segs.push([st,t1,prev]);
+  const now=xs(Math.min(t1,Math.max(t0,X.t)));
+  return`<svg viewBox="0 0 ${W} ${Hh}" style="width:100%;height:auto;display:block;margin:8px 0" role="img" aria-label="Halving cycle timeline">${segs.map(([a,b,ph])=>`<rect x="${xs(a).toFixed(1)}" y="18" width="${Math.max(1,xs(b)-xs(a)).toFixed(1)}" height="16" fill="${HVPH[ph].col}" opacity="${ph===X.ph?1:.55}"><title>${HVPH[ph].lab}: ${hvFmt(a)} – ${hvFmt(b)}</title></rect>`).join('')}
+<line x1="${now}" y1="10" x2="${now}" y2="40" stroke="#ffffff" stroke-width="2"/><text x="${Math.min(W-60,Math.max(4,now-22))}" y="9" fill="#e9edf5" font-size="10">today</text>
+<text x="8" y="52" fill="#8e9bb3" font-size="10">Halving ${hvFmt(t0)}</text><text x="${W-8}" y="52" fill="#8e9bb3" font-size="10" text-anchor="end">Next halving ~${hvFmt(t1)}</text>
+${X.w.sell?`<text x="${xs((X.w.sell[0]+X.w.sell[1])/2)}" y="62" fill="#e5677a" font-size="10" text-anchor="middle">sell window</text>`:''}${X.w.buy?`<text x="${xs((X.w.buy[0]+X.w.buy[1])/2)}" y="62" fill="#3fb6a8" font-size="10" text-anchor="middle">buy window</text>`:''}</svg>`
+}
+function hcCard(where){
+  const X=HC;
+  if(!X||!X.ok)return`<div class="card mu">Bitcoin halving cycle: loading weekly history…</div>`;
+  const S=X.stats,rng=a=>a.length?Math.min(...a)+'–'+Math.max(...a):'n/a',bt=X.bt||[];
+  const conf=X.ph==='sell'||X.ph==='sellA'||X.ph==='bull'?X.sellC:X.buyC,confT=conf.length?conf.join(' · '):'none yet';
+  const nextW=(X.ph==='buyA'||X.ph==='bear')?`Buy window opens ${hvFmt(X.w.buy[0])}`:X.ph==='buy'?`Buy window open until ${hvFmt(X.w.buy[1])}`:(X.ph==='bull'||X.ph==='sellA')&&X.w.sell?`Sell window opens ${hvFmt(X.w.sell[0])}`:X.ph==='sell'?`Sell window open until ${hvFmt(X.w.sell[1])}`:`Next halving ${hvFmt(X.H1)}`;
+  const read={buy:`Historically this is the time to buy: in the last three cycles the low came ${rng(S.pb)} days after the peak and ${rng(S.bh)} days before the next halving.`,buyA:'The historical buy window is close. Past lows came about a year after the cycle peak.',acc:'The buy window has passed. Historically, prices rose from the cycle low into the next halving, so this phase favoured accumulating or holding.',halv:'Halving period. Historically the strongest gains came in the 12-18 months after a halving.',bull:'Post-halving bull phase. Historically the time to hold, with the sell window still ahead.',sellA:'The historical sell window is close. Past cycle peaks came 526-548 days after the halving.',sell:'Historically this is the time to take profits: the last cycle peaks came 526-548 days after the halving.',bear:'Bear phase after the cycle peak. Historically bounces were sold until about a year after the peak.'}[X.ph];
+  const rows=X.cycles.map((c,i)=>{
+    const n=X.cycles[i+1],cur=i===3,pT=c.P!=null?hvFmt(c.P):'n/a',bT=c.B!=null&&(!cur||(X.low&&X.low.ok))?hvFmt(c.B):cur&&X.low?hvFmt(X.low.t)+' (lowest so far)':'–',dd=c.bp&&c.pp?c.bp/c.pp-1:null;
+    return`<tr><td>${new Date(c.H).getUTCFullYear()}</td><td>${hvFmt(c.H)}</td><td>${pT}${cur&&!X.peak.ok?' (not confirmed)':''}</td><td class="n">${c.P!=null?hvDays(c.H,c.P):'–'}</td><td class="n">${hvUsd(c.pp)}</td><td>${bT}</td><td class="n">${c.B!=null&&c.P!=null?hvDays(c.P,c.B):'–'}</td><td class="n ${dd!=null?'dn':''}">${dd!=null?hvPc(dd):'–'}</td><td class="n">${c.B!=null&&n?hvDays(c.B,n.H):cur?'~'+hvDays(c.B||X.t,X.H1)+' to go':'–'}</td><td class="n">${c.bp&&n&&n.hp?hvPc(n.hp/c.bp-1):'–'}</td></tr>`
+  }).join('');
+  const btRows=bt.map(r=>`<tr><td>${r.h.slice(0,4)} cycle</td><td>${r.peak.win?hvRng(r.peak.win):'no earlier cycle'}</td><td>${r.peak.d||'–'}</td><td>${r.peak.hit==null?'–':r.peak.hit?'<span class="up">inside</span>':'<span class="dn">outside</span>'}</td><td>${r.low&&r.low.win?hvRng(r.low.win):'–'}</td><td>${r.low?r.low.d:'–'}</td><td>${r.low&&r.low.hit!=null?(r.low.hit?'<span class="up">inside</span>':'<span class="dn">outside</span>'):'–'}</td><td class="n">${r.trade?hvPc(r.trade.ret):'–'}</td></tr>`).join('');
+  const hits=bt.filter(r=>r.peak.hit!=null),hitL=bt.filter(r=>r.low&&r.low.hit!=null);
+  const log=((ST_.hc||{}).log||[]).slice(-6).reverse().map(q=>`${new Date(q.t).toISOString().slice(0,10)} ${HVPH[q.ph]?HVPH[q.ph].lab:q.ph} (${hvUsd(q.p)})`).join(' · ');
+  return`<div class="card"><h2>Bitcoin halving cycle</h2>
+<div class="hd" style="margin:0;align-items:center"><div>${hvPill(X.ph)} ${X.strong?`<span class="pill" style="background:${X.strong==='buy'?'#3fb6a8':'#e5677a'};color:#0e1420;font-weight:600">${X.strong==='buy'?'BUY':'SELL'} confluence</span>`:''}</div><div class="mu">Day ${X.day.toLocaleString('en-US')} of about ${X.len.toLocaleString('en-US')} · ${nextW}</div></div>
+<div style="margin-top:6px"><b>${X.act}.</b> ${read}</div>
+${hvSvg(X)}
+<div class="g">
+<div class="k"><b>Timing windows</b>Sell ${hvRng(X.w.sell)}<br>Buy ${hvRng(X.w.buy)}<div class="mu">From earlier cycles only, ±${HVM} days. Next halving ~${hvFmt(X.H1)} (${esc(X.h1src)}).</div></div>
+<div class="k"><b>Price vs past lows</b>${X.dd!=null?`${hvUsd(X.p)} is <b>${(-X.dd*100).toFixed(0)}%</b> below the cycle peak (${hvUsd(X.peak.p)}).`:'n/a'}<div class="mu">Past lows 78.6–87% below the peak: ${X.zone?hvUsd(X.zone[0])+' – '+hvUsd(X.zone[1]):'n/a'}${X.zoneE?`. Shrinking drawdowns point to about ${(-X.ddE*100).toFixed(0)}%: ${hvUsd(X.zoneE[0])} – ${hvUsd(X.zoneE[1])}`:''}.${X.rec?` Recovery target into the halving (50–61.8% of the bear range): ${hvUsd(X.rec[0])} – ${hvUsd(X.rec[1])}.`:''}</div></div>
+<div class="k"><b>Confirmation</b>${esc(confT)}<div class="mu">Weekly RSI ${X.rsiW!=null?X.rsiW.toFixed(0):'n/a'} · IFISH ${X.ifish!=null?X.ifish.toFixed(2):'n/a'} · vs 200-day average ${X.dist!=null?hvPc(X.dist):'n/a'}</div></div>
+</div>
+<canvas id="hcv${where}" style="height:420px;margin-top:10px"></canvas>
+<div class="lg"><span><i style="background:rgba(176,40,120,.6)"></i>Bear phase (peak to low)</span><span><i style="background:rgba(47,163,154,.6)"></i>Low to halving, halving to peak</span><span><i style="background:rgba(63,182,168,.9)"></i>Buy window</span><span><i style="background:rgba(229,103,122,.9)"></i>Sell window</span><span><i style="background:#7cd6ff"></i>Halving</span></div>
+<details style="margin-top:8px"><summary class="mu" style="cursor:pointer">Past cycles and walk-forward check</summary><div class="sc"><table style="margin-top:6px"><tr><th>Cycle</th><th>Halving</th><th>Peak</th><th>Days after halving</th><th>Peak price</th><th>Low</th><th>Days after peak</th><th>Drawdown</th><th>Days to next halving</th><th>Low to next halving</th></tr>${rows}</table></div>
+<div class="sc"><table style="margin-top:8px"><tr><th>Cycle</th><th>Predicted sell window</th><th>Actual peak</th><th>Result</th><th>Predicted buy window</th><th>Actual low</th><th>Result</th><th>Buy in window, sell in next sell window</th></tr>${btRows}</table></div>
+<div class="mu" style="margin-top:6px">Each window was computed only from cycles finished at the time. Peaks inside the predicted window: ${hits.filter(r=>r.peak.hit).length} of ${hits.length}; lows: ${hitL.filter(r=>r.low.hit).length} of ${hitL.length}. Trade returns use average weekly closes inside each window (exchange data starts in 2017). Only 3-4 cycles exist, so treat this as a rough guide.</div>${log?`<div class="mu" style="margin-top:4px">Phase log: ${log}</div>`:''}</details>
+<div class="mu" style="margin-top:8px">Based on your halving charts: cycle low about 520-545 days before a halving, peak about 526-548 days after it, past lows in the 78.6–87% Fibonacci zone. Momentum uses weekly candles (your charts use 5-day candles). Counted in the long-term score with a small weight. Historical timing, not a guarantee and not financial advice.</div></div>`
+}
+// Cycle chart: weekly candles on a log scale with the boxes, Fibonacci zones and windows from the halving charts.
+function drawHC(id){
+  const c=$(id),X=HC,K=HCK;
+  if(!c||!X||!X.ok||!K||K.length<20||!c.clientWidth)return;
+  const dpr=devicePixelRatio||1,Wd=c.clientWidth,Ht=c.clientHeight;
+  c.width=Wd*dpr;
+  c.height=Ht*dpr;
+  const g=c.getContext('2d');
+  g.scale(dpr,dpr);
+  g.font='10.5px system-ui';
+  const PB=Ht>300?64:0,t0=K[0].t,t1=Math.max(X.H1+90*HVDAY,X.t+120*HVDAY),L=6,Rr=70,T=8,B=18+PB,xs=t=>L+(t-t0)/(t1-t0)*(Wd-Rr-L);
+  let lo=Math.log(Math.min(...K.map(k=>k.l))),hi=Math.log(Math.max(...K.map(k=>k.h)));
+  if(X.zone)lo=Math.min(lo,Math.log(X.zone[0]));
+  hi+=.15;
+  lo-=.1;
+  const Y=v=>T+(hi-Math.log(v))/(hi-lo)*(Ht-T-B),inX=t=>t>=t0&&t<=t1,cx0=L,cx1=Wd-Rr;
+  g.strokeStyle='#25314a';
+  g.fillStyle='#8e9bb3';
+  for(let i=0;i<=6;i++){
+    const v=Math.exp(lo+(hi-lo)*i/6);
+    g.beginPath();
+    g.moveTo(L,Y(v));
+    g.lineTo(cx1,Y(v));
+    g.stroke();
+    g.fillText(f(v),cx1+4,Y(v)+4)
+  }
+  for(let y=new Date(t0).getUTCFullYear()+1;Date.UTC(y,0,1)<t1;y++){
+    const x=xs(Date.UTC(y,0,1));
+    g.fillStyle='#5b6882';
+    g.fillText(String(y),x+2,Ht-4)
+  }
+  if(PB&&X.fiArr&&X.fiArr.length===K.length){
+    const y0=Ht-B+8,ph=PB-14,yv=v=>y0+(1-v)/2*ph;
+    g.strokeStyle='#25314a';
+    [1,.8,0,-.8,-1].forEach(v=>{
+      g.setLineDash(Math.abs(v)===.8?[2,3]:[]);
+      g.beginPath();
+      g.moveTo(L,yv(v));
+      g.lineTo(cx1,yv(v));
+      g.stroke()
+    });
+    g.setLineDash([]);
+    g.lineWidth=1.3;
+    let st=0;
+    for(let i=0;i<K.length;i++){
+      const v=X.fiArr[i];
+      if(v==null){
+        st=0;
+        continue
+      }
+      const x=xs(K[i].t+3*HVDAY),y=yv(v),pv=i?X.fiArr[i-1]:null;
+      g.strokeStyle=pv!=null&&v<pv?'#e05fb0':'#5fd3e8';
+      if(st){
+        g.lineTo(x,y);
+        g.stroke();
+        g.beginPath();
+        g.moveTo(x,y)
+      }else{
+        g.beginPath();
+        g.moveTo(x,y)
+      }
+      st=1
+    }
+    g.lineWidth=1;
+    g.fillStyle='#8e9bb3';
+    g.fillText('IFISH (weekly) '+(X.ifish!=null?X.ifish.toFixed(2):''),L+4,y0+2);
+    g.fillText('+1',cx1+4,yv(1)+4);
+    g.fillText('-1',cx1+4,yv(-1)+4)
+  }
+  const box=(a,b,v0,v1,col)=>{
+    const x0=Math.max(cx0,xs(a)),x1=Math.min(cx1,xs(b));
+    if(x1<=x0)return null;
+    g.fillStyle=col;
+    g.fillRect(x0,Y(v1),x1-x0,Y(v0)-Y(v1));
+    return[x0,x1]
+  },tag=(x,y,txt,col)=>{
+    g.font='10px system-ui';
+    const w=Math.max(...txt.map(s=>g.measureText(s).width))+8;
+    g.fillStyle='rgba(14,20,32,.85)';
+    g.fillRect(x-w/2,y-12,w,txt.length*12+4);
+    g.fillStyle=col;
+    txt.forEach((s,i)=>{
+      g.textAlign='center';
+      g.fillText(s,x,y+i*12-1);
+      g.textAlign='left'
+    });
+    g.font='10.5px system-ui'
+  },vline=(t,col,txt,dash)=>{
+    if(!inX(t))return;
+    const x=xs(t);
+    g.strokeStyle=col;
+    g.setLineDash(dash||[]);
+    g.beginPath();
+    g.moveTo(x,T);
+    g.lineTo(x,Ht-B);
+    g.stroke();
+    g.setLineDash([]);
+    g.save();
+    g.translate(x-3,Ht-B-4);
+    g.rotate(-Math.PI/2);
+    g.fillStyle=col;
+    g.font='9.5px system-ui';
+    g.fillText(txt,0,0);
+    g.restore()
+  };
+  // windows of the current cycle
+  if(X.w.sell)box(X.w.sell[0],X.w.sell[1],Math.exp(lo),Math.exp(hi),'rgba(229,103,122,.13)');
+  if(X.w.buy)box(X.w.buy[0],X.w.buy[1],Math.exp(lo),Math.exp(hi),'rgba(63,182,168,.16)');
+  const Cy=X.cycles;
+  Cy.forEach((cy,i)=>{
+    const n=Cy[i+1],cur=i===3,P=cy.P,pp=cy.pp,B=cur?(X.low&&X.low.ok?X.low.t:null):cy.B,bp=cur?(X.low&&X.low.ok?X.low.p:null):cy.bp;
+    if(P!=null&&pp){
+      const endB=B!=null?B:X.t;
+      const r=box(P,endB,(bp||pp*.13)*.9,pp,'rgba(176,40,120,.16)');
+      box(P,cur&&X.w.buy?Math.max(endB,X.w.buy[1]):endB,pp*.13,pp*.214,'rgba(229,103,122,.22)');
+      if(r&&r[1]-r[0]>40){
+        g.fillStyle='#d36fa8';
+        g.font='9.5px system-ui';
+        g.fillText('78.6%–87%',r[0]+3,Y(pp*.214)-3);
+        g.font='10.5px system-ui'
+      }
+    }
+    if(B!=null&&bp&&n){
+      const hN=n.H,hp=n.hp||null;
+      const r=box(B,hN,bp,bp+.618*(pp-bp),'rgba(47,163,154,.12)');
+      box(B,hN,bp+.5*(pp-bp),bp+.618*(pp-bp),'rgba(47,163,154,.22)');
+      if(r&&hp)tag((r[0]+r[1])/2,Y(bp+.618*(pp-bp))-16,[hvPc(hp/bp-1),hvDays(B,hN)+'d'],'#8fd3c8')
+    }
+    if(P!=null&&cy.hp&&P>cy.H){
+      const r=box(cy.H,P,cy.hp,pp,'rgba(47,163,154,.08)');
+      if(r)tag((r[0]+r[1])/2,Y(pp)-16,[hvPc(pp/cy.hp-1),hvDays(cy.H,P)+'d'],'#8fd3c8')
+    }
+    vline(cy.H,'#7cd6ff','HALVING '+hvMon(cy.H));
+    if(B!=null)vline(B,'#3fb6a8','CYCLE BOTTOM '+hvMon(B));
+    if(P!=null)vline(P,'#d36fa8','PEAK '+hvMon(P),[2,3])
+  });
+  vline(X.H1,'#7cd6ff','NEXT HALVING ~'+hvMon(X.H1),[6,4]);
+  // weekly candles
+  const cw=Math.max(1,(xs(K[0].t+6048e5)-xs(K[0].t))*.7);
+  K.forEach((k,i)=>{
+    const x=xs(k.t+3*HVDAY),c_=i===K.length-1?X.p:k.c,up=c_>=k.o;
+    g.strokeStyle=g.fillStyle=up?'#3fb6a8':'#e5677a';
+    g.beginPath();
+    g.moveTo(x,Y(k.h));
+    g.lineTo(x,Y(k.l));
+    g.stroke();
+    g.fillRect(x-cw/2,Math.min(Y(k.o),Y(c_)),cw,Math.max(1,Math.abs(Y(k.o)-Y(c_))))
+  });
+  const nx=xs(X.t);
+  g.strokeStyle='rgba(233,237,245,.5)';
+  g.setLineDash([3,3]);
+  g.beginPath();
+  g.moveTo(nx,T);
+  g.lineTo(nx,Ht-B);
+  g.stroke();
+  g.setLineDash([]);
+  const y=Y(X.p);
+  g.fillStyle='#e9edf5';
+  g.fillRect(cx1,y-8,Rr,16);
+  g.fillStyle='#0e1420';
+  g.fillText(f(X.p),cx1+4,y+4);
+  g.font='bold 11px system-ui';
+  const tx='Halving cycle: '+X.lab+' · day '+X.day;
+  g.fillStyle='rgba(14,20,32,.85)';
+  g.fillRect(L,T+2,g.measureText(tx).width+12,16);
+  g.fillStyle=X.col;
+  g.fillText(tx,L+6,T+14);
+  g.font='10.5px system-ui'
+}
+// Main chart: shading for windows and cycle phases, halving lines, cycle levels, and a status badge on every interval.
+function hvShade(g,V,X,Y,x0,x1,T,Bt,lo,hi,iv){
+  const H=HC,ms=IVMS[iv],t0=V[0].t,xt=t=>X((t-t0)/ms),inR=(a,b)=>b>=t0&&a<=t0+(V.length+400)*ms;
+  if(!H||!H.ok)return;
+  const band=(a,b,col,txt)=>{
+    if(!inR(a,b))return;
+    const xa=Math.max(x0,xt(a)),xb=Math.min(x1,xt(b));
+    if(xb<=xa)return;
+    g.fillStyle=col;
+    g.fillRect(xa,T,xb-xa,Bt-T);
+    if(txt&&xb-xa>50){
+      g.fillStyle='rgba(233,237,245,.75)';
+      g.font='bold 10px system-ui';
+      g.fillText(txt,xa+4,Bt-6);
+      g.font='10.5px system-ui'
+    }
+  },vl=(t,col,txt,dash)=>{
+    const x=xt(t);
+    if(x<x0||x>x1)return;
+    g.strokeStyle=col;
+    g.setLineDash(dash||[]);
+    g.beginPath();
+    g.moveTo(x,T);
+    g.lineTo(x,Bt);
+    g.stroke();
+    g.setLineDash([]);
+    g.save();
+    g.translate(x-3,Bt-4);
+    g.rotate(-Math.PI/2);
+    g.fillStyle=col;
+    g.font='9.5px system-ui';
+    g.fillText(txt,0,0);
+    g.restore()
+  },rect=(a,b,v0,v1,col)=>{
+    if(!inR(a,b))return;
+    const xa=Math.max(x0,xt(a)),xb=Math.min(x1,xt(b)),ya=Y(Math.min(hi,Math.max(lo,v1))),yb=Y(Math.min(hi,Math.max(lo,v0)));
+    if(xb>xa&&yb>ya){
+      g.fillStyle=col;
+      g.fillRect(xa,ya,xb-xa,yb-ya)
+    }
+  };
+  if(H.w.sell)band(H.w.sell[0],H.w.sell[1],'rgba(229,103,122,.10)','SELL WINDOW');
+  if(H.w.buy)band(H.w.buy[0],H.w.buy[1],'rgba(63,182,168,.13)','BUY WINDOW');
+  H.cycles.forEach((cy,i)=>{
+    const n=H.cycles[i+1],cur=i===3,B=cur?(H.low&&H.low.ok?H.low.t:null):cy.B,bp=cur?(H.low&&H.low.ok?H.low.p:null):cy.bp;
+    if(cy.P!=null&&cy.pp)rect(cy.P,B!=null?B:H.t,(bp||cy.pp*.13)*.9,cy.pp,'rgba(176,40,120,.08)');
+    if(B!=null&&bp&&n)rect(B,n.H,bp,bp+.618*(cy.pp-bp),'rgba(47,163,154,.07)');
+    if(cy.P!=null&&cy.hp)rect(cy.H,cy.P,cy.hp,cy.pp,'rgba(47,163,154,.05)');
+    vl(cy.H,'#7cd6ff','HALVING '+hvMon(cy.H));
+    if(B!=null&&(!cur||(H.low&&H.low.ok)))vl(B,'#3fb6a8','CYCLE BOTTOM '+hvMon(B));
+    if(cy.P!=null)vl(cy.P,'#d36fa8','CYCLE PEAK '+hvMon(cy.P),[2,3])
+  });
+  vl(H.H1,'#7cd6ff','NEXT HALVING ~'+hvMon(H.H1),[6,4])
+}
+function hvLevels(line,intra,lo,hi){
+  const H=HC;
+  if(!H||!H.ok)return;
+  const L=(v,t,col,p)=>{
+    if(v==null)return;
+    if(intra&&(v<lo||v>hi))return;
+    line(v,t+' '+f(v),col,p,{w:1,a:.7,dash:[4,4]})
+  };
+  if(H.zone){
+    L(H.zone[1],'Cycle low zone 78.6%','#d36fa8',4);
+    L(H.zone[0],'Cycle low zone 87%','#d36fa8',3)
+  }
+  if(H.zoneE)L((H.zoneE[0]+H.zoneE[1])/2,'Trend-adjusted cycle low','#ff9ff3',3);
+  if(H.rec){
+    L(H.rec[0],'Halving target 50%','#3fb6a8',3);
+    L(H.rec[1],'Halving target 61.8%','#3fb6a8',3)
+  }
+}
+function hvBadge(g,x,y){
+  const H=HC;
+  if(!H||!H.ok)return;
+  const end=H.ph==='buy'&&H.w.buy?' until '+hvFmt(H.w.buy[1]):H.ph==='sell'&&H.w.sell?' until '+hvFmt(H.w.sell[1]):(H.ph==='buyA'||H.ph==='bear')&&H.w.buy?' · buy window from '+hvFmt(H.w.buy[0]):'';
+  const tx=`Halving cycle: ${H.lab}${end} · day ${H.day}`;
+  g.font='bold 11px system-ui';
+  g.fillStyle='rgba(14,20,32,.85)';
+  g.fillRect(x,y,g.measureText(tx).width+12,16);
+  g.fillStyle=H.col;
+  g.fillText(tx,x+6,y+12);
+  g.font='10.5px system-ui'
+}
+// Long-term (200-week) chart: halving lines and the current windows.
+function hvLQ(g,q,X,Y,x0,x1,T,Bt,tot){
+  const H=HC;
+  if(!H||!H.ok||!q.t||q.t.length<2)return;
+  const t0=q.t[0],wk=6048e5,xt=t=>X((t-t0)/wk),band=(a,b,col)=>{
+    const xa=Math.max(x0,xt(a)),xb=Math.min(x1,xt(b));
+    if(xb>xa){
+      g.fillStyle=col;
+      g.fillRect(xa,T,xb-xa,Bt-T)
+    }
+  };
+  if(H.w.sell)band(H.w.sell[0],H.w.sell[1],'rgba(229,103,122,.10)');
+  if(H.w.buy)band(H.w.buy[0],H.w.buy[1],'rgba(63,182,168,.14)');
+  H.cycles.forEach((cy,i)=>{
+    const cur=i===3,B=cur?(H.low&&H.low.ok?H.low.t:null):cy.B;
+    if(cy.P!=null)band(cy.P,B!=null?B:Math.min(H.t,cy.P+400*HVDAY),'rgba(176,40,120,.07)');
+    [[cy.H,'#7cd6ff','Halving'],[B,'#3fb6a8','Cycle low'],[cy.P,'#d36fa8','Peak']].forEach(([t,col,tx])=>{
+      if(t==null)return;
+      const x=xt(t);
+      if(x<x0||x>x1)return;
+      g.strokeStyle=col;
+      g.setLineDash(tx==='Halving'?[]:[2,3]);
+      g.beginPath();
+      g.moveTo(x,T);
+      g.lineTo(x,Bt);
+      g.stroke();
+      g.setLineDash([]);
+      g.fillStyle=col;
+      g.font='9.5px system-ui';
+      g.fillText(tx+' '+new Date(t).getUTCFullYear(),x+3,T+10+(tx==='Peak'?12:tx==='Cycle low'?24:0));
+      g.font='10.5px system-ui'
+    })
+  });
+  const xn=xt(H.H1);
+  g.fillStyle='#7cd6ff';
+  g.font='9.5px system-ui';
+  if(xn>x1)g.fillText('next halving ~'+hvMon(H.H1)+' →',x1-140,T+10);
+  else{
+    g.strokeStyle='#7cd6ff';
+    g.setLineDash([6,4]);
+    g.beginPath();
+    g.moveTo(xn,T);
+    g.lineTo(xn,Bt);
+    g.stroke();
+    g.setLineDash([])
+  }
+  g.font='10.5px system-ui'
+}
+// Analyst report: one line in the long- and medium-term boxes, plus a short section.
+function anHcLine(a,hz){
+  if(a.s!=='BTC'||!HC.ok||hz==='ST')return'';
+  const X=HC,sg=HVPH[X.ph].s;
+  return`<div style="margin-top:6px"><b>Halving cycle:</b> <span class="${sg>0?'up':sg<0?'dn':''}">${X.lab}</span> (day ${X.day}). ${X.act}.${X.strong?` Price and momentum confirm the ${X.strong} window.`:''}</div>`
+}
+function anHc(a,plain){
+  if(a.s!=='BTC'||!HC.ok)return'';
+  const X=HC,conf=(X.ph==='sell'||X.ph==='sellA')?X.sellC:X.buyC;
+  return`<div class="k" style="margin-top:10px;border-left:3px solid ${X.col}"><b>Bitcoin halving cycle</b><div style="margin:4px 0">${plain?'<b>'+X.lab+'</b>':hvPill(X.ph)} <span class="mu">day ${X.day} of about ${X.len} · next halving ~${hvFmt(X.H1)}</span></div><div><b>What history suggests:</b> ${X.act}. Sell window ${hvRng(X.w.sell)}; buy window ${hvRng(X.w.buy)}.</div><div style="margin-top:4px">${X.dd!=null?`The price is ${(-X.dd*100).toFixed(0)}% below this cycle's peak of ${hvUsd(X.peak.p)}. `:''}Past cycle lows were 77-87% below the peak (${X.zone?hvUsd(X.zone[0])+' – '+hvUsd(X.zone[1]):'n/a'})${X.zoneE?`; with shrinking drawdowns about ${hvUsd(X.zoneE[0])} – ${hvUsd(X.zoneE[1])}`:''}.</div><div style="margin-top:4px"><b>Confirmation:</b> ${conf.length?conf.join(', '):'none yet'}.</div><div class="mu" style="margin-top:4px">Historical timing from ${X.cycles.length} halvings; small sample, not a guarantee.</div></div>`
 }
 let PFH=null;
 function pfRead(P){
@@ -1393,6 +1758,11 @@ async function loadAll_(){
         await chainLoad(a)
       }catch(e9){
       }
+      try{
+        await hcLoad(a,Date.now())
+      }catch(e12){
+        console.warn('halving cycle',e12)
+      }
       const now=Date.now(),x=analyze(a,RAW[a.s],'1d',ST_.bias[a.s]||0);
       XD[a.s]=x;
       feedback(a,x,now);
@@ -1472,9 +1842,9 @@ function render(){
   });
   const pill=v=>`<span class="pill" style="background:${v>.1?'#1d4a46':v<-.1?'#5a2a35':'#2b3448'}">${v>0?'+':''}${v.toFixed(2)}</span>`;
   const act=(s,hz,v)=>MX[s]&&MX[s][hz]?mxPill(MX[s][hz].a,1)+` <span class="mu n" style="font-size:11px">${v>0?'+':''}${v.toFixed(2)}</span>`:pill(v);
-  $('ov').innerHTML='<tr><th>#</th><th>Coin</th><th>Price</th><th>24h</th><th>Short term</th><th>Medium term</th><th>Long term</th><th>G-ST</th><th>G-MT</th><th>Position</th><th>Up/Down 48h</th></tr>'+rows.map((a,i)=>{
+  $('ov').innerHTML='<tr><th>#</th><th>Coin</th><th>Price</th><th>24h</th><th>Short term</th><th>Medium term</th><th>Long term</th><th>Halving cycle</th><th>G-ST</th><th>G-MT</th><th>Position</th><th>Up/Down 48h</th></tr>'+rows.map((a,i)=>{
     const x=AN[a.s];
-    return`<tr class="r ${a.s===SEL?'sel':''}" data-s="${a.s}" data-open="1"><td>${i+1}</td><td>${a.s}</td><td class="n">${f(x.p)}</td><td class="n ${cs(x.chg)}">${pc(x.chg)}</td><td>${act(a.s,'ST',x.s.ST)}</td><td>${act(a.s,'MT',x.s.MT)}</td><td>${act(a.s,'LT',x.s.LT)}</td><td>${gp(a.s,'ST')}</td><td>${gp(a.s,'MT')}</td><td>${posCell(a)}</td><td class="n">${x.pUp}/${100-x.pUp}</td></tr>`
+    return`<tr class="r ${a.s===SEL?'sel':''}" data-s="${a.s}" data-open="1"><td>${i+1}</td><td>${a.s}</td><td class="n">${f(x.p)}</td><td class="n ${cs(x.chg)}">${pc(x.chg)}</td><td>${act(a.s,'ST',x.s.ST)}</td><td>${act(a.s,'MT',x.s.MT)}</td><td>${act(a.s,'LT',x.s.LT)}</td><td>${a.s==='BTC'&&HC.ok?hvPill(HC.ph,1)+(HC.strong?' <b class="'+(HC.strong==='buy'?'up':'dn')+'" style="font-size:11px">confirmed</b>':''):'<span class="mu">–</span>'}</td><td>${gp(a.s,'ST')}</td><td>${gp(a.s,'MT')}</td><td>${posCell(a)}</td><td class="n">${x.pUp}/${100-x.pUp}</td></tr>`
   }).join('');
   const mxe=$('mxc');
   if(mxe)mxe.innerHTML=mxCard();
@@ -1482,6 +1852,11 @@ function render(){
   if(ase)ase.innerHTML=ansCard();
   const pte=$('ptr');
   if(pte)pte.innerHTML=ptrCard();
+  const hce=$('hcc');
+  if(hce){
+    hce.innerHTML=A.some(a=>a.s==='BTC')?hcCard('d'):'';
+    if(VIEW==='decide')setTimeout(()=>drawHC('hcvd'),0)
+  }
   const pqe=$('ptq');
   if(pqe&&VIEW==='model')pqe.innerHTML=ptqCard();
   const mqe=$('mxq');
@@ -1507,6 +1882,7 @@ function render(){
     },2e3);
     if(VIEW==='coin'){
       drawChart(x);
+      if(x.a.s==='BTC')drawHC('hcvc');
       if(CFG.advx){
         ofAttach(x.a);
         drawOF(x);
@@ -1548,7 +1924,7 @@ function detail(x){
   const cv=v=>Math.abs(v)<.03?'Neutral':v>0?'Buy-side':'Sell-side',z=v=>v==null?'n/a (no perp)':v.toFixed(2);
   const H=(h,l)=>`<div class="k hz"><b>${l}</b>${r[h]}<div class="mu" style="margin-top:4px">Confidence <span class="n" style="color:var(--go)">${x.cf[h]}%</span> · score ${x.s[h].toFixed(2)}</div>${h==='LT'?'<div class="mu">Live-scored (90-day): '+ltQ(a.s)+'</div>':''}</div>`;
   $('det').innerHTML=`${anCard(a,x)}<div class="card"><div class="hd" style="margin:0"><div><h2>${a.n} (${a.s}/USDT) <button data-rm="${a.s}" style="font-size:11px;padding:2px 7px">Remove</button></h2><span class="big n">${f(x.p)}</span> <span class="n ${cs(x.chg)}">${pc(x.chg)}</span></div><div style="text-align:right"><div>${tr}</div><div class="mu">ATR(14) ${f(x.atr)} · 7d ${pc(x.ret7*100)}</div><div class="mu">${mkSummary(a.s)}</div></div></div>
-<div class="tabs wrap" style="margin:8px 0">${IVS.map(v=>`<button data-iv="${v}" class="${v===CIV?'on':''}">${v}</button>`).join('')}<button data-fib="1">Fib: ${CFG.fib||'auto'}</button></div><div class="tabs wrap" style="margin:0 0 8px">${[['t+','Time +'],['t-','Time −'],['p+','Price +'],['p-','Price −'],['pu','↑'],['pd','↓'],['l','◀'],['r','▶'],['rs','Reset']].map(([k,t])=>`<button data-vz="${k}" style="padding:4px 9px">${t}</button>`).join('')}</div><div style="position:relative"><div class="tabs wrap" style="margin:0 0 8px">${chips([['mwa','MWA','#e8b04a'],['dmwa','Daily MWA','#6c9cff'],['zones','Zones','#3fb6a8'],['sr','S/R','#e5677a'],['sfp','SFP','#ff9ff3'],['pat','Patterns','#7cd6ff'],['vwap','VWAP','#ffd166'],['vp','Profile','#a0a8b8'],['walls','Walls','#8e9bb3'],['pos','Position','#ffffff'],['sig','Signals','#3fb6a8'],['gb','G badge','#e8b04a'],['detail','Names','#8e9bb3']])}<button data-lp="clean" style="padding:3px 8px;font-size:12px">Clean</button><button data-lp="all" style="padding:3px 8px;font-size:12px">All</button><button data-lp="none" style="padding:3px 8px;font-size:12px">None</button><button data-ly="h" style="padding:3px 8px;font-size:12px">Size ${['S','M','L','XL'][lay('h')]}</button></div><div style="position:relative"><canvas id="cv" style="touch-action:pan-y;height:${chh()}px"></canvas><canvas id="cvx" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none"></canvas></div><div id="axz" style="position:absolute;right:0;top:0;bottom:0;width:70px;touch-action:none"></div></div><div class="lg"><span><i style="background:#e8b04a"></i>50</span><span><i style="background:#6c9cff"></i>100</span><span><i style="background:#b98cf0"></i>200 MWA (chart interval)</span><span id="cvn"></span><span id="cvf"></span><span id="cvs"></span></div><div id="xh" class="mu" style="margin-top:6px;min-height:18px"></div></div>${posCard(a,x)}<div class="card sc"><h2>Zones</h2><table><tr><th>Resistance</th><th>Price</th><th>Support</th><th>Price</th></tr>${[0,1,2].map(i=>`<tr><td>${x.res[i]?.l??'-'}</td><td class="n dn">${x.res[i]?f(x.res[i].v):'-'}</td><td>${x.sup[i]?.l??'-'}</td><td class="n up">${x.sup[i]?f(x.sup[i].v):'-'}</td></tr>`).join('')}${[0,1].map(i=>`<tr><td>Sell zone ${i+1}</td><td class="n dn">${x.res[i]?f(x.res[i].v-.25*x.atr)+' – '+f(x.res[i].v+.5*x.atr):'-'}</td><td>Buy zone ${i+1}</td><td class="n up">${x.sup[i]?f(x.sup[i].v-.5*x.atr)+' – '+f(x.sup[i].v+.25*x.atr):'-'}</td></tr>`).join('')}</table></div><div class="card" style="text-align:center"><button data-advx="1">${CFG.advx?'Hide':'Show'} advanced analysis</button> <span class="mu">order flow, volume and CVD, valuation bands, G indicator, patterns, failed auctions, classic advisor and raw scores</span></div><div class="advx">${advCard(a,x)}${ofCard()}${volCard(a)}${lqCard(a)}
+<div class="tabs wrap" style="margin:8px 0">${IVS.map(v=>`<button data-iv="${v}" class="${v===CIV?'on':''}">${v}</button>`).join('')}<button data-fib="1">Fib: ${CFG.fib||'auto'}</button></div><div class="tabs wrap" style="margin:0 0 8px">${[['t+','Time +'],['t-','Time −'],['p+','Price +'],['p-','Price −'],['pu','↑'],['pd','↓'],['l','◀'],['r','▶'],['rs','Reset']].map(([k,t])=>`<button data-vz="${k}" style="padding:4px 9px">${t}</button>`).join('')}</div><div style="position:relative"><div class="tabs wrap" style="margin:0 0 8px">${chips([['mwa','MWA','#e8b04a'],['dmwa','Daily MWA','#6c9cff'],['zones','Zones','#3fb6a8'],['sr','S/R','#e5677a'],['sfp','SFP','#ff9ff3'],['pat','Patterns','#7cd6ff'],['hc','Halving cycle','#7cd6ff'],['vwap','VWAP','#ffd166'],['vp','Profile','#a0a8b8'],['walls','Walls','#8e9bb3'],['pos','Position','#ffffff'],['sig','Signals','#3fb6a8'],['gb','G badge','#e8b04a'],['detail','Names','#8e9bb3']])}<button data-lp="clean" style="padding:3px 8px;font-size:12px">Clean</button><button data-lp="all" style="padding:3px 8px;font-size:12px">All</button><button data-lp="none" style="padding:3px 8px;font-size:12px">None</button><button data-ly="h" style="padding:3px 8px;font-size:12px">Size ${['S','M','L','XL'][lay('h')]}</button></div><div style="position:relative"><canvas id="cv" style="touch-action:pan-y;height:${chh()}px"></canvas><canvas id="cvx" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none"></canvas></div><div id="axz" style="position:absolute;right:0;top:0;bottom:0;width:70px;touch-action:none"></div></div><div class="lg"><span><i style="background:#e8b04a"></i>50</span><span><i style="background:#6c9cff"></i>100</span><span><i style="background:#b98cf0"></i>200 MWA (chart interval)</span><span id="cvn"></span><span id="cvf"></span><span id="cvs"></span></div><div id="xh" class="mu" style="margin-top:6px;min-height:18px"></div></div>${posCard(a,x)}<div class="card sc"><h2>Zones</h2><table><tr><th>Resistance</th><th>Price</th><th>Support</th><th>Price</th></tr>${[0,1,2].map(i=>`<tr><td>${x.res[i]?.l??'-'}</td><td class="n dn">${x.res[i]?f(x.res[i].v):'-'}</td><td>${x.sup[i]?.l??'-'}</td><td class="n up">${x.sup[i]?f(x.sup[i].v):'-'}</td></tr>`).join('')}${[0,1].map(i=>`<tr><td>Sell zone ${i+1}</td><td class="n dn">${x.res[i]?f(x.res[i].v-.25*x.atr)+' – '+f(x.res[i].v+.5*x.atr):'-'}</td><td>Buy zone ${i+1}</td><td class="n up">${x.sup[i]?f(x.sup[i].v-.5*x.atr)+' – '+f(x.sup[i].v+.25*x.atr):'-'}</td></tr>`).join('')}</table></div>${a.s==='BTC'?hcCard('c'):''}<div class="card" style="text-align:center"><button data-advx="1">${CFG.advx?'Hide':'Show'} advanced analysis</button> <span class="mu">order flow, volume and CVD, valuation bands, G indicator, patterns, failed auctions, classic advisor and raw scores</span></div><div class="advx">${advCard(a,x)}${ofCard()}${volCard(a)}${lqCard(a)}
 <div class="card"><h2>Directional probability</h2><div class="bar"><div style="width:${x.pUp}%;background:var(--up)"></div><div style="width:${100-x.pUp}%;background:var(--dn)"></div></div><div class="hd" style="margin:0"><span class="up n">${x.pUp}% upside to ${f(d)}</span><span class="dn n">${100-x.pUp}% retest of ${f(u)}</span></div></div>
 <div class="g" style="margin-bottom:12px">${H('ST','Short-term · 1–7 days')}${H('MT','Medium-term · 1–4 weeks')}${H('LT','Long-term · 1–6 months+')}</div>
 <div class="g" style="margin-bottom:12px">
@@ -1657,6 +2033,8 @@ async function drawChart(x){
       line(PT0.stop,'Pattern stop '+f(PT0.stop),'#e5677a',5,{w:1,a:.8,dash:[3,3]})
     }
   }
+  const HVON=ON('hc')&&x.a.s==='BTC'&&HC.ok;
+  if(HVON)hvLevels(line,intra,lo,hi);
   const SF0=ON('sfp')?sfpScan(F,{extra:SFPX[x.a.s]||[]}):null,sfN=SF0&&SF0.now;
   if(sfN){
     const sc_='#ff9ff3',zk=sfN.zones.map(z=>z.kind).join('+');
@@ -1681,6 +2059,7 @@ async function drawChart(x){
     g.fillStyle='#5b6882';
     g.fillText('future →',fx+4,Ht-B-4)
   }
+  if(HVON)hvShade(g,V,X,Y,L,Wd-Rr,T,Ht-B,lo,hi,CIV);
   if(ON('vp')&&x.vp30){
     const a=Math.max(lo,x.vp30.val),b=Math.min(hi,x.vp30.vah);
     if(b>a){
@@ -1860,6 +2239,7 @@ async function drawChart(x){
     g.fillStyle='#e8b04a';
     g.fillText(tx,bx+5,T+14)
   }
+  if(HVON)hvBadge(g,L,T+20);
   const sfs=$('cvs');
   if(sfs)sfs.textContent=sfN?'SFP ('+CIV+'): '+sfpLabel(sfN)+' · '+(sfN.side>0?'long':'short')+' side':'';
   const nt=$('cvn');
@@ -2007,7 +2387,7 @@ document.addEventListener('click',e=>{
   }
   const lpb=e.target.closest('[data-lp]');
   if(lpb){
-    const ks=['mwa','dmwa','zones','sr','sfp','walls','vwap','vp','pos','sig','pat','gb'],on={clean:['mwa','zones','sr','sfp','pos','sig','pat','gb'],all:ks,none:[]}[lpb.dataset.lp];
+    const ks=['mwa','dmwa','zones','sr','sfp','walls','vwap','vp','pos','sig','pat','gb','hc'],on={clean:['mwa','zones','sr','sfp','pos','sig','pat','gb','hc'],all:ks,none:[]}[lpb.dataset.lp];
     CFG.lay=CFG.lay||{};
     ks.forEach(k=>{
       CFG.lay[k]=on.includes(k)?1:0
@@ -2259,6 +2639,8 @@ addEventListener('resize',()=>{
       drawVC(x);
       drawLQ(x)
     }
+    drawHC('hcvd');
+    drawHC('hcvc');
     drawPF()
   },200)
 });
@@ -2579,7 +2961,7 @@ function ansCard(){
   return`<div class="card"><h2>Analyst summary: what to accumulate, hold, trim or sell</h2><div class="g">${by('ST')}${by('MT')}${by('LT')}</div><div class="sc"><table style="margin-top:8px"><tr><th>Coin</th><th>Short term</th><th>Medium term</th><th>Long term</th><th>Price</th></tr>${rows}</table></div><div class="mu" style="margin-top:6px">Tap a coin for its full analyst report with entry, stop and target levels. Model output from public data; not financial advice.</div></div>`
 }
 // ----- per-coin analyst report (Coin view + download)
-const DRV={sE:'price vs its 20-day average',votes:'moving-average structure (50/100/200)',dp20:'position in the 20-day range',dp55:'position in the 55-day range',m7:'7-day momentum',m30:'30-day momentum',m90:'90-day momentum',f7:'aggressive buying vs selling (7 days)',f30:'aggressive buying vs selling (30 days)',gS:'G indicator (short term)',gM:'G indicator (medium term)',b20:'20-day breakout',b55:'55-day breakout',b90:'90-day breakout',slope:'direction of the 200-day average',ext:'stretch above the 200-day average',val:'volume-profile value area',vw:'weekly VWAP',avw:'anchored VWAP',ctx:'market context (sentiment, stablecoins, breadth)',chain:'on-chain activity',q200:'200-week valuation',mvrv:'on-chain valuation (MVRV)',fund:'funding rate (crowding)',oi:'open interest',book:'order book',top:'top-trader positioning',crowd:'crowd positioning',basis:'futures premium',lev:'leverage',sfp4:'failed-auction setup (4h)',sfph:'failed-auction setup (1h)',sfp1:'failed-auction setup (daily)',pat4:'chart pattern (4h)',pat1:'chart pattern (daily)'};
+const DRV={sE:'price vs its 20-day average',votes:'moving-average structure (50/100/200)',dp20:'position in the 20-day range',dp55:'position in the 55-day range',m7:'7-day momentum',m30:'30-day momentum',m90:'90-day momentum',f7:'aggressive buying vs selling (7 days)',f30:'aggressive buying vs selling (30 days)',gS:'G indicator (short term)',gM:'G indicator (medium term)',b20:'20-day breakout',b55:'55-day breakout',b90:'90-day breakout',slope:'direction of the 200-day average',ext:'stretch above the 200-day average',val:'volume-profile value area',vw:'weekly VWAP',avw:'anchored VWAP',ctx:'market context (sentiment, stablecoins, breadth)',chain:'on-chain activity',q200:'200-week valuation',mvrv:'on-chain valuation (MVRV)',fund:'funding rate (crowding)',oi:'open interest',book:'order book',top:'top-trader positioning',crowd:'crowd positioning',basis:'futures premium',lev:'leverage',sfp4:'failed-auction setup (4h)',sfph:'failed-auction setup (1h)',sfp1:'failed-auction setup (daily)',pat4:'chart pattern (4h)',pat1:'chart pattern (daily)',hc:'Bitcoin halving cycle timing'};
 function anDrivers(P_,hz){
   const L=[],S=MXS[hz],bx=.3*P_.ex.cov,by=.35*P_.ey.cov,F=P_.F||{};
   if(P_.core){
@@ -2646,9 +3028,9 @@ function anBody(a,x,plain){
   if(!R)return'<div class="mu">The analyst report appears after the first refresh.</div>';
   const d=advCompute(a,x),box=hz=>{
     const P_=R[hz],dr=anDrivers(P_,hz),li=l=>l.length?'<ul style="margin:2px 0 0;padding-left:18px">'+l.map(q=>`<li>${q}</li>`).join('')+'</ul>':'<div class="mu">nothing notable</div>';
-    return`<div class="k" style="border-left:3px solid ${MXCOL[P_.a]}"><b>${MXH[hz].lab} · ${MXH[hz].per}</b><div style="margin:4px 0">${plain?'<b>'+MXREC[P_.a]+'</b>':mxPill(P_.a)} <span class="mu">confidence ${anConf(P_,hz,a.s)}%</span></div>${anConf(P_,hz,a.s)<45?'<div class="dn" style="font-size:13px">Low confidence: this type of call has not worked well recently. Prefer smaller size or wait for confirmation.</div>':''}<div>${anWhy(P_)} <span class="mu">(trend ${P_.x>=0?'+':''}${P_.x.toFixed(2)}, momentum ${P_.y>=0?'+':''}${P_.y.toFixed(2)})</span></div><div style="margin-top:6px"><b>What to do:</b> ${anPlan(x,hz,P_.a)}</div>${anPat(a,hz)}<div style="margin-top:6px"><b>Supports</b>${li(dr.pro)}<b>Argues against</b>${li(dr.con)}</div><div class="mu" style="margin-top:6px">${anTrack(a.s,hz,P_.a)}</div></div>`
+    return`<div class="k" style="border-left:3px solid ${MXCOL[P_.a]}"><b>${MXH[hz].lab} · ${MXH[hz].per}</b><div style="margin:4px 0">${plain?'<b>'+MXREC[P_.a]+'</b>':mxPill(P_.a)} <span class="mu">confidence ${anConf(P_,hz,a.s)}%</span></div>${anConf(P_,hz,a.s)<45?'<div class="dn" style="font-size:13px">Low confidence: this type of call has not worked well recently. Prefer smaller size or wait for confirmation.</div>':''}<div>${anWhy(P_)} <span class="mu">(trend ${P_.x>=0?'+':''}${P_.x.toFixed(2)}, momentum ${P_.y>=0?'+':''}${P_.y.toFixed(2)})</span></div><div style="margin-top:6px"><b>What to do:</b> ${anPlan(x,hz,P_.a)}</div>${anPat(a,hz)}${anHcLine(a,hz)}<div style="margin-top:6px"><b>Supports</b>${li(dr.pro)}<b>Argues against</b>${li(dr.con)}</div><div class="mu" style="margin-top:6px">${anTrack(a.s,hz,P_.a)}</div></div>`
   };
-  return`<div class="big" style="font-size:19px;margin:4px 0 10px">Short term: ${MXREC[R.ST.a]} · Medium term: ${MXREC[R.MT.a]} · Long term: ${MXREC[R.LT.a]}</div><div class="g">${box('ST')}${box('MT')}${box('LT')}</div>
+  return`<div class="big" style="font-size:19px;margin:4px 0 10px">Short term: ${MXREC[R.ST.a]} · Medium term: ${MXREC[R.MT.a]} · Long term: ${MXREC[R.LT.a]}</div><div class="g">${box('ST')}${box('MT')}${box('LT')}</div>${anHc(a,plain)}
 <div class="k" style="margin-top:10px"><b>Risk</b> ${d.rl} (${d.rk}/10): ${d.rwhy.join('; ')||'calm conditions'}. Position size: ${d.size}.${d.evNote?' '+d.evNote:''}</div>
 <div class="mu" style="margin-top:8px">Generated by the dashboard's own model from price, volume, derivatives, on-chain and sentiment data. Every recommendation is logged, checked after its hold period (5, 20 and 90 days) and fed back into the matrix grid. General information, not personal financial advice.</div>`
 }
@@ -2869,4 +3251,4 @@ function cidErr(m){
     b.appendChild(d)
   }
 }
-const CID_UI_VER='6.2';
+const CID_UI_VER='6.3';

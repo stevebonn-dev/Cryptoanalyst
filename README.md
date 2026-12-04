@@ -1,8 +1,27 @@
-# Crypto Intelligence Dashboard v6.2
+# Crypto Intelligence Dashboard v6.3
 
 A personal crypto dashboard (installable web app) on GitHub Pages, with an hourly **server loop** on GitHub Actions. It works the same on iPad and iPhone, keeps running when Binance is unavailable, and keeps testing and improving its own recommendations.
 
 > Model output from public market data. This is not financial advice.
+
+## New in v6.3: Bitcoin halving cycle
+
+- **Separate halving-cycle indicator for BTC** (Decisions view, BTC coin view): phase (post-halving bull, sell window, bear,
+  buy window, pre-halving accumulation, halving), day of the cycle, the next window and the next halving date (live block
+  height from mempool.space, fallback estimate).
+- **Timing rules from the halving charts:** cycle low 513-542 days before a halving and 363-410 days after the peak, peak
+  526-548 days after the halving, lows 77-87% below the peak (78.6%-87% Fibonacci zone), recovery into the halving towards
+  50%-61.8% of the bear range. Windows carry ±30 days and are computed only from cycles finished at the time.
+- **Confirmation:** weekly RSI, IFISH (inverse Fisher transform of RSI), distance to the 200-day average, MVRV and Fear & Greed.
+  Timing plus price zone or two confirmations = "BUY/SELL confluence".
+- **Charts:** a cycle chart in the style of the screenshots (weekly candles, log scale, bear box, low-to-halving and
+  halving-to-peak boxes with % and days, Fibonacci zones, windows, halving lines). The main chart and the 200-week chart show
+  the windows, halving lines, cycle levels and a status badge (layer "Halving cycle").
+- **Alerts** (category "Halving cycle", high priority): window approaching, open, closed, confluence, plus one status
+  message after the update. **Reports:** a "Halving cycle" column in the All coins table, a section in the BTC analyst report
+  and download, a line in the daily briefing, and a small weight in the long-term score.
+- **Walk-forward check:** predicted windows vs actual peaks and lows for past cycles, and the return of buying in the buy
+  window and selling in the next sell window.
 
 ## New in v6.2: chart patterns end to end
 

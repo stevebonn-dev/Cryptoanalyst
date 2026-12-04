@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Crypto Intelligence Dashboard - server loop (run.py, v6)
+Crypto Intelligence Dashboard - server loop (run.py, v6.3)
 
 Runs the *same* JavaScript (markets.js + engine.js + ui.js, loaded by index.html) in headless Chromium, so the server and the
 browser can never drift apart (one source of truth for scores, G indicator, walk-forward
@@ -74,9 +74,9 @@ SOURCE = os.environ.get("CID_SOURCE") or ("github" if os.environ.get("GITHUB_ACT
 SOURCE_NAME = {"github": "GitHub (US)", "vps": "your own server", "local": "a local computer"}
 
 PRIORITY = {"pos": "high", "g": "high", "health": "high", "adv": "default", "zone": "default",
-            "sfp": "default", "pat": "default", "digest": "default", "fail": "high", "test": "default"}
+            "sfp": "default", "pat": "default", "hc": "high", "digest": "default", "fail": "high", "test": "default"}
 TAGS = {"pos": "moneybag", "g": "chart_with_upwards_trend", "health": "warning", "adv": "bulb",
-        "zone": "dart", "sfp": "mag", "pat": "triangular_ruler", "digest": "newspaper",
+        "zone": "dart", "sfp": "mag", "pat": "triangular_ruler", "hc": "hourglass", "digest": "newspaper",
         "fail": "rotating_light", "test": "white_check_mark"}
 
 
@@ -246,7 +246,7 @@ def send_notes(notes: list[dict], dry: bool) -> int:
     now = time.time()
     sent = {k: v for k, v in sent.items() if k.startswith("digest:") or now - v < 86_400}
     sent = {k: v for k, v in sent.items() if not k.startswith("digest:") or now - v < 7 * 86_400}
-    order = {"pos": 0, "g": 1, "health": 2, "adv": 3, "zone": 4, "sfp": 5, "pat": 6}
+    order = {"pos": 0, "hc": 1, "g": 2, "health": 3, "adv": 4, "zone": 5, "sfp": 6, "pat": 7}
     count = 0
     for n in sorted(notes, key=lambda q: order.get(q.get("cat"), 9)):
         if count >= MAX_PUSH_PER_RUN:
@@ -543,6 +543,12 @@ def digest_text(latest: dict, hrow: dict) -> str:
         pts = "; ".join(f"{ {'4h': '4h', '1d': 'daily', '1w': 'weekly'}.get(q.get('tf'), q.get('tf'))} {q.get('n')} {q.get('st')}"
                         for q in (a.get("pt") or []) if q.get("tf") in ("1d", "1w"))
         lines.append(f"{s} {p:,.{2 if p >= 1000 else 4}f} | {hz} | risk {adv.get('risk', '-')}" + (f" | {pts}" if pts else ""))
+        hc = a.get("hc") or {}
+        if hc.get("lab"):
+            win = hc.get("buy") if hc.get("ph") in ("buyA", "buy", "bear") else hc.get("sell")
+            lines.append(f"   halving cycle: {hc['lab']} (day {hc.get('day')}), {hc.get('act', '')}"
+                         + (f", window {win[0]} to {win[1]}" if win else "") + (f", next halving ~{hc['h1']}" if hc.get("h1") else "")
+                         + (" - price and momentum confirm" if hc.get("strong") else ""))
     pf = ""
     if fin(hrow.get("pfA")) and fin(hrow.get("pfH")):
         pf = f" | advice portfolio {hrow['pfA'] * 100:+.1f}% vs hold {hrow['pfH'] * 100:+.1f}%"

@@ -1,4 +1,4 @@
-/* Crypto Intelligence Dashboard - engine.js (v6.2)
+/* Crypto Intelligence Dashboard - engine.js (v6.3)
  * Models, data and learning. No rendering: everything here also runs headless on the server (run.py).
  *   Data        Binance spot/futures fetch + caching, free on-chain/market context, liquidation & trade streams
  *   Scoring     analyze(): ST/MT/LT composite (W matrix; tflow = merged taker-flow factor), confidence, zones
@@ -140,7 +140,7 @@ async function fetchAsset(a){
   });
   return{k1:k1.map(pk),kw:kw.map(pk),t,d,fr,oi,nv,tl,gl,tk,kh,pm,src:{spot:k1._src||'binance',der}}
 }
-const W={ST:{ctx:.05,basis:.04,lev:.04,sfp4:.10,sfph:.05,pat4:.08,trend:.08,mom:.18,tflow:.22,fund:.10,oi:.07,book:.07,top:.10,crowd:.06,flow:.06,val:.08,vw:.08},MT:{ctx:.08,chain:.05,mvrv:.03,q200:.05,lev:.03,sfp1:.10,sfp4:.04,pat1:.08,pat4:.04,trend:.36,mom:.20,tflow:.15,fund:.04,oi:.04,book:.03,top:.08,crowd:.05,flow:.05,val:.06,avw:.08},LT:{ctx:.05,chain:.06,mvrv:.15,q200:.20,trend:.55,mom:.10,tflow:.10}};
+const W={ST:{ctx:.05,basis:.04,lev:.04,sfp4:.10,sfph:.05,pat4:.08,trend:.08,mom:.18,tflow:.22,fund:.10,oi:.07,book:.07,top:.10,crowd:.06,flow:.06,val:.08,vw:.08},MT:{ctx:.08,chain:.05,mvrv:.03,q200:.05,lev:.03,sfp1:.10,sfp4:.04,pat1:.08,pat4:.04,trend:.36,mom:.20,tflow:.15,fund:.04,oi:.04,book:.03,top:.08,crowd:.05,flow:.05,val:.06,avw:.08},LT:{ctx:.05,chain:.06,mvrv:.15,q200:.20,hc:.10,trend:.55,mom:.10,tflow:.10}};
 // Taker-flow factor: one input instead of three overlapping ones (spot CVD 7d, perp taker 7d, USD CVD x volume activity).
 function tflowOf(c7,pt7,vm){
   const sp_=th(c7*8),pp=pt7==null?null:th(pt7*8);
@@ -289,7 +289,7 @@ function analyze(a,R,tf,bias){
     if(x!=null&&y!=null)votes.push(x>y?1:0)
   });
   const hi=Math.max(...D.map(k=>k.h)),dd=p/hi-1,mom=th(ret7/(atrp*2.6));
-  const comp={trend:votes.length?mean(votes)*2-1:null,mom,cvd:noTk?null:th(c7*8),tflow:noTk?(pt7==null?null:th(pt7*8)):tflowOf(c7,pt7,VOLM[a.s]&&VOLM[a.s].m),fund:fz==null?null:-th(fz/2),oi:oz==null?null:th(oz/2)*Math.sign(mom)*.6,book:th(imb*3),flow:nfz===undefined?undefined:nfz==null?null:-th(nfz/2),top:topr==null?null:th(lg(topr)*2),crowd:gz==null?null:-th(gz/2),ctx:ctxScore(a),chain:chainScore(a),mvrv:mvrvScore(a),basis:R.pm&&+R.pm.indexPrice?-th(((+R.pm.markPrice/+R.pm.indexPrice-1)*100-.03)/.1):undefined,q200:LTQ[a.s]&&LTQ[a.s].pct!=null?(th((.5-LTQ[a.s].pct)*3)+th((.5-LTQ[a.s].qpos)*3))/2*Math.min(1,Math.sqrt(LTQ[a.s].n/200)):undefined,vol:VOLM[a.s]&&VOLM[a.s].m?th(VOLM[a.s].m.cvd.s7/((VOLM[a.s].m.spot.a7*7)||1)*6)*(VOLM[a.s].m.rv>1.3?1:VOLM[a.s].m.rv>.9?.6:.3):undefined,lev:VOLM[a.s]&&VOLM[a.s].m&&VOLM[a.s].m.ratio?-th((VOLM[a.s].m.ratio.a7/(VOLM[a.s].m.ratio.a30||1)-1)*1.5)*Math.sign(ret7)*.5:undefined,sfp4:SFPD[a.s]?(sfpScore((SFPD[a.s].res['4h']||{}).now)||0):undefined,sfph:SFPD[a.s]?(sfpScore((SFPD[a.s].res['1h']||{}).now)||0):undefined,sfp1:SFPD[a.s]?(sfpScore((SFPD[a.s].res['1d']||{}).now)||0):undefined,pat4:PAT[a.s]?(patLive(patBest(a.s,'4h'),'4h')||0):undefined,pat1:PAT[a.s]?(patLive(patBest(a.s,'1d'),'1d')||0):undefined,ptk:pt7==null?null:th(pt7*8),val:vpos==null?null:(q_=>(1-q_)*(-.4*vpos)+q_*th(vpos*1.5))(1/(1+Math.exp(-(Math.abs(vpos)-.5)*12))),vw:vww==null?null:th((p-vww)/(atr*2)),avw:avw==null?null:th((p-avw)/(atr*4))};
+  const comp={trend:votes.length?mean(votes)*2-1:null,mom,cvd:noTk?null:th(c7*8),tflow:noTk?(pt7==null?null:th(pt7*8)):tflowOf(c7,pt7,VOLM[a.s]&&VOLM[a.s].m),fund:fz==null?null:-th(fz/2),oi:oz==null?null:th(oz/2)*Math.sign(mom)*.6,book:th(imb*3),flow:nfz===undefined?undefined:nfz==null?null:-th(nfz/2),top:topr==null?null:th(lg(topr)*2),crowd:gz==null?null:-th(gz/2),ctx:ctxScore(a),chain:chainScore(a),mvrv:mvrvScore(a),hc:a.s==='BTC'&&HC.ok?HC.score:undefined,basis:R.pm&&+R.pm.indexPrice?-th(((+R.pm.markPrice/+R.pm.indexPrice-1)*100-.03)/.1):undefined,q200:LTQ[a.s]&&LTQ[a.s].pct!=null?(th((.5-LTQ[a.s].pct)*3)+th((.5-LTQ[a.s].qpos)*3))/2*Math.min(1,Math.sqrt(LTQ[a.s].n/200)):undefined,vol:VOLM[a.s]&&VOLM[a.s].m?th(VOLM[a.s].m.cvd.s7/((VOLM[a.s].m.spot.a7*7)||1)*6)*(VOLM[a.s].m.rv>1.3?1:VOLM[a.s].m.rv>.9?.6:.3):undefined,lev:VOLM[a.s]&&VOLM[a.s].m&&VOLM[a.s].m.ratio?-th((VOLM[a.s].m.ratio.a7/(VOLM[a.s].m.ratio.a30||1)-1)*1.5)*Math.sign(ret7)*.5:undefined,sfp4:SFPD[a.s]?(sfpScore((SFPD[a.s].res['4h']||{}).now)||0):undefined,sfph:SFPD[a.s]?(sfpScore((SFPD[a.s].res['1h']||{}).now)||0):undefined,sfp1:SFPD[a.s]?(sfpScore((SFPD[a.s].res['1d']||{}).now)||0):undefined,pat4:PAT[a.s]?(patLive(patBest(a.s,'4h'),'4h')||0):undefined,pat1:PAT[a.s]?(patLive(patBest(a.s,'1d'),'1d')||0):undefined,ptk:pt7==null?null:th(pt7*8),val:vpos==null?null:(q_=>(1-q_)*(-.4*vpos)+q_*th(vpos*1.5))(1/(1+Math.exp(-(Math.abs(vpos)-.5)*12))),vw:vww==null?null:th((p-vww)/(atr*2)),avw:avw==null?null:th((p-avw)/(atr*4))};
   const sc=(w,hz)=>{
     const M=(ST_.fl&&ST_.fl.M&&ST_.fl.M[hz])||{},mw=k=>w[k]*(M[k]!=null?M[k]:1),ks=Object.keys(w).filter(k=>comp[k]!==undefined),av=ks.filter(k=>comp[k]!=null&&isFinite(comp[k])),wA=sum(av.map(mw)),wT=sum(ks.map(mw));
     return wA?sum(av.map(k=>mw(k)*comp[k]))/wA*Math.sqrt(wA/wT)*Math.min(1,sum(ks.map(k=>w[k]))):0
@@ -912,7 +912,7 @@ function hExp(){
   return{wf,brier:cs?cs.brier:null,nCal:cs?cs.n:0,fl:F.hz||null,pfA:sA?sA.ret:null,pfH:sH?sH.ret:null,pfDays:sA?sA.days:null,mx:mxh}
 }
 // ===== phone alerts =====
-const ALC={zone:'Zone entries (support / resistance)',g:'G indicator BUY / SELL',adv:'Advisor changes',pos:'Your positions',pat:'Chart patterns (breakouts, retests held or failed, channel touches)',sfp:'SFP failed auctions',health:'Model health warnings'},altOn=c=>!CFG.alt||CFG.alt[c]!==0;
+const ALC={zone:'Zone entries (support / resistance)',g:'G indicator BUY / SELL',adv:'Advisor changes',pos:'Your positions',pat:'Chart patterns (breakouts, retests held or failed, channel touches)',hc:'Bitcoin halving cycle (buy and sell windows)',sfp:'SFP failed auctions',health:'Model health warnings'},altOn=c=>!CFG.alt||CFG.alt[c]!==0;
 function ntfyPush(m,cat,test){
   const t=(CFG.nt||'').trim();
   if(!t)return Promise.resolve(false);
@@ -2207,6 +2207,16 @@ function advCompute(a,x){
   if(cx_.fng!=null&&(cx_.fng<=25||cx_.fng>=75))add(.4,cx_.fng<=25?1:-1,cx_.fng<=25?`Market sentiment is extreme fear (${cx_.fng}). Moments like this have often been decent long-term entry points, although fear can last a while.`:`Market sentiment is extreme greed (${cx_.fng}), which has often come before pullbacks.`);
   if(cx_.stable30!=null&&Math.abs(cx_.stable30)>.02)add(.3,cx_.stable30>0?1:-1,cx_.stable30>0?'The supply of stablecoins is growing, which means fresh money is available to enter crypto.':'The supply of stablecoins is shrinking, which means money is leaving crypto.');
   if(ch_.mvrvPct!=null&&(ch_.mvrvPct<.2||ch_.mvrvPct>.85))add(.7,ch_.mvrvPct<.2?1:-1,ch_.mvrvPct<.2?'On-chain, holders are on average close to break-even, a zone that has often been a good long-term entry.':'On-chain, holders are sitting on large paper gains, a zone that has often come before sell-offs.');
+  if(a.s==='BTC'&&HC.ok){
+    const hz_=HC;
+    if(hz_.ph==='buy')add(hz_.strong==='buy'?1:.7,1,`Halving cycle: the historical buy window is open (day ${hz_.day} of the cycle, until ${hvFmt(hz_.w.buy[1])}). Past cycle lows came 513-542 days before a halving and 77-87% below the peak${hz_.inZone?'; the price is in that zone':hz_.dd!=null?'; the price is '+(-hz_.dd*100).toFixed(0)+'% below this cycle\'s peak':''}.`);
+    else if(hz_.ph==='acc')add(.5,1,'Halving cycle: pre-halving accumulation phase; in past cycles the price rose strongly from the low into the next halving.');
+    else if(hz_.ph==='buyA')add(.3,1,`Halving cycle: the historical buy window opens around ${hvFmt(hz_.w.buy[0])}.`);
+    else if(hz_.ph==='sell')add(hz_.strong==='sell'?1:.7,-1,`Halving cycle: the historical sell window is open (past peaks came 526-548 days after the halving, until ${hvFmt(hz_.w.sell[1])}).`);
+    else if(hz_.ph==='sellA')add(.4,-1,`Halving cycle: the historical sell window opens around ${hvFmt(hz_.w.sell[0])}.`);
+    else if(hz_.ph==='bear')add(.4,-1,'Halving cycle: bear phase after the cycle peak; past bear markets bottomed about a year after the peak.');
+    else if(hz_.ph==='bull')add(.3,1,'Halving cycle: post-halving bull phase.')
+  }
   if(ch_.tvl30!=null&&Math.abs(ch_.tvl30)>.1)add(.35,ch_.tvl30>0?1:-1,`Money locked in this network's apps ${ch_.tvl30>0?'grew':'fell'} ${Math.abs(ch_.tvl30*100).toFixed(0)}% over 30 days.`);
   if(x.reg&&x.reg.code==='volatile')add(.5,-1,'The market is unusually volatile right now, so signals are less reliable and position sizes should be smaller.');
   const evNote=ev_&&ev_.h<72&&ev_.h>-6?`A major event (${ev_.n}) is due ${ev_.h<24?'within a day':ev_.h<60?'in about 2 days':'in about '+Math.round(ev_.h/24)+' days'}. Expect sharper swings; keep position sizes smaller and avoid chasing moves.`:null;
@@ -2342,6 +2352,256 @@ const lqVerdict=q=>{
   const p=q.pct,qp=q.qpos;
   return p<.2&&qp<.4?'cheap':p>.85||qp>.85?'expensive':p<.4?'on the cheaper side':p>.7?'on the pricier side':'fair'
 };
+// ===== Bitcoin halving cycle (v6.3) =====
+// Timing model from the halving charts: cycle low about 513-542 days before a halving, cycle peak about 526-548 days
+// after it, the bear low about 363-410 days after the peak and 77-87% below it (the 78.6%-87% Fibonacci zone).
+// Past cycles use fixed reference prices (daily highs and lows on major exchanges). The current cycle's peak and low are
+// read from live weekly candles. Windows for a cycle only use cycles that were complete at the time (no look-ahead).
+const HVDAY=864e5,HVM=30,hvD=s=>Date.parse(s+'T00:00:00Z');
+const HVC=[
+  {h:'2012-11-28',hp:12.35,pk:'2013-11-30',pp:1163,bt:'2015-01-14',bp:152.4},
+  {h:'2016-07-09',hp:650.6,pk:'2017-12-17',pp:19666,bt:'2018-12-15',bp:3122},
+  {h:'2020-05-11',hp:8566,pk:'2021-11-10',pp:69000,bt:'2022-11-21',bp:15476},
+  {h:'2024-04-20',hp:63850,pk:'2025-10-06',pp:126200,bt:null,bp:null}
+].map(c=>({...c,H:hvD(c.h),P:c.pk?hvD(c.pk):null,B:c.bt?hvD(c.bt):null}));
+const HVPH={
+  bull:{lab:'Post-halving bull phase',act:'Hold',col:'#6c9cff',s:.3},
+  sellA:{lab:'Sell window approaching',act:'Hold, prepare to take profits',col:'#e8b04a',s:-.1},
+  sell:{lab:'Historical SELL window',act:'Take profits in steps',col:'#e5677a',s:-.6},
+  bear:{lab:'Bear phase',act:'Wait, do not chase bounces',col:'#b05a7a',s:-.3},
+  buyA:{lab:'Buy window approaching',act:'Prepare cash, wait for the window',col:'#8fd3c8',s:.15},
+  buy:{lab:'Historical BUY window',act:'Accumulate in steps',col:'#3fb6a8',s:.6},
+  acc:{lab:'Pre-halving accumulation',act:'Accumulate or hold',col:'#2fa39a',s:.4},
+  halv:{lab:'Halving',act:'Hold',col:'#7cd6ff',s:.3}
+};
+let HC={ok:false},HCK=null;
+const hvDays=(a,b)=>Math.round((b-a)/HVDAY);
+// Historical durations from cycles [0, upto): halving->peak (cycles from index 1 when possible: the 2013 cycle was much shorter),
+// peak->low, low->next halving, peak drawdown.
+function hvStats(C,upto){
+  const done=C.slice(0,upto),hp=done.filter(c=>c.P!=null).map(c=>hvDays(c.H,c.P)),pick=hp.length>1?hp.slice(1):hp,pb=[],bh=[],dd=[];
+  done.forEach((c,i)=>{
+    if(c.B==null||c.P==null)return;
+    pb.push(hvDays(c.P,c.B));
+    dd.push(c.bp/c.pp-1);
+    const n=C[i+1];
+    if(n)bh.push(hvDays(c.B,n.H))
+  });
+  return{hp:pick,hpAll:hp,pb,bh,dd}
+}
+// Windows of cycle k (halving H, peak P if known, next halving H1) from earlier cycles only.
+function hvWindows(C,k,H1){
+  const c=C[k],S=hvStats(C,k),mn=a=>Math.min(...a),mx=a=>Math.max(...a),o={};
+  if(S.hp.length)o.sell=[c.H+(mn(S.hp)-HVM)*HVDAY,c.H+(mx(S.hp)+HVM)*HVDAY];
+  const P=c.P!=null?c.P:(o.sell?(o.sell[0]+o.sell[1])/2:null),r=[];
+  if(P!=null&&S.pb.length)r.push(P+mn(S.pb)*HVDAY,P+mx(S.pb)*HVDAY);
+  if(H1!=null&&S.bh.length)r.push(H1-mx(S.bh)*HVDAY,H1-mn(S.bh)*HVDAY);
+  if(r.length)o.buy=[mn(r)-HVM*HVDAY,mx(r)+HVM*HVDAY];
+  return o
+}
+function hvPhaseAt(t,H,H1,w){
+  if(Math.abs(t-H)<=30*HVDAY||(H1!=null&&Math.abs(t-H1)<=30*HVDAY))return'halv';
+  if(w.sell&&t<w.sell[0])return t>=w.sell[0]-60*HVDAY?'sellA':'bull';
+  if(w.sell&&t<=w.sell[1])return'sell';
+  if(w.buy&&t<w.buy[0])return t>=w.buy[0]-45*HVDAY?'buyA':'bear';
+  if(w.buy&&t<=w.buy[1])return'buy';
+  return w.buy?'acc':'bull'
+}
+// Inverse Fisher transform of RSI (Ehlers): RSI(5) rescaled, smoothed with a 9-period WMA, squashed to -1..+1.
+function rsiArr(c,n){
+  const o=new Array(c.length).fill(null);
+  let g=0,l=0;
+  for(let i=1;i<c.length;i++){
+    const d=c[i]-c[i-1],up=Math.max(d,0),dn=Math.max(-d,0);
+    if(i<=n){
+      g+=up/n;
+      l+=dn/n;
+      if(i===n)o[i]=l?100-100/(1+g/l):100
+    }else{
+      g=(g*(n-1)+up)/n;
+      l=(l*(n-1)+dn)/n;
+      o[i]=l?100-100/(1+g/l):100
+    }
+  }
+  return o
+}
+function ifish(c){
+  const r=rsiArr(c,5),v=r.map(x=>x==null?null:.1*(x-50)),o=new Array(c.length).fill(null);
+  for(let i=13;i<c.length;i++){
+    const w=v.slice(i-8,i+1);
+    if(w.some(q=>q==null))continue;
+    const s=wmaAt(w,8,9);
+    o[i]=Math.tanh(s)
+  }
+  return o
+}
+// Next halving (block 1,050,000): live block height when available, else about 1,443 days after the last halving.
+async function hvNext(now){
+  const S=ST_.hc||(ST_.hc={}),c=S.h1;
+  if(c&&now-c.t<432e5&&c.d)return c;
+  let tip=null;
+  for(const u of['https://mempool.space/api/blocks/tip/height','https://blockstream.info/api/blocks/tip/height']){
+    try{
+      const r=await fetch(u);
+      if(r&&r.ok){
+        const v=parseInt(await r.text(),10);
+        if(v>840000&&v<1100000){
+          tip=v;
+          break
+        }
+      }
+    }catch(e){
+    }
+  }
+  const H0=HVC[3].H;
+  let d,src;
+  if(tip){
+    const rate=(tip-840000)/Math.max(1,(now-H0)/HVDAY);
+    d=now+(1050000-tip)/Math.max(100,rate)*HVDAY;
+    src='block '+tip.toLocaleString('en-US')
+  }else{
+    d=H0+1443*HVDAY;
+    src='estimate'
+  }
+  S.h1={t:now,tip,d:Math.round(d),src};
+  return S.h1
+}
+// Read the current cycle from weekly candles (peak, low so far) and score the timing with price and momentum confirmation.
+function hcCompute(K,p,now,h1,ext){
+  ext=ext||{};
+  const C=HVC.map(c=>({...c})),c=C[3],H1=h1&&h1.d?h1.d:c.H+1443*HVDAY,live=K&&K.length?K.filter(k=>k.t>=c.H-7*HVDAY):[];
+  let src='reference';
+  if(live.length>=8){
+    let ip=0;
+    live.forEach((k,i)=>{
+      if(k.h>live[ip].h)ip=i
+    });
+    const pk_=live[ip],d1=ext.d1&&ext.d1.length?ext.d1:null,day=(t0,best)=>{
+      if(!d1)return null;
+      const r=d1.filter(k=>k.t>=t0&&k.t<t0+7*HVDAY);
+      return r.length?r.reduce((a,b)=>best(a,b)?a:b):null
+    },pd=day(pk_.t,(a,b)=>a.h>=b.h);
+    c.pp=Math.max(pk_.h,p||0);
+    c.P=pk_.h>=(p||0)?(pd?pd.t:pk_.t+3*HVDAY):now;
+    src='live';
+    const after=live.slice(ip+1);
+    if(after.length){
+      let ib=0;
+      after.forEach((k,i)=>{
+        if(k.l<after[ib].l)ib=i
+      });
+      const bd=day(after[ib].t,(a,b)=>a.l<=b.l);
+      c.bp=Math.min(after[ib].l,p||1e18);
+      c.B=after[ib].l<=(p||1e18)?(bd?bd.t:after[ib].t+3*HVDAY):now
+    }
+  }
+  const peakOk=c.P!=null&&now-c.P>=90*HVDAY&&p<=.7*c.pp,lowOk=c.B!=null&&now-c.B>=56*HVDAY&&p>=1.35*c.bp;
+  const C2=C.map((q,i)=>i===3?{...q,B:lowOk?q.B:null,bp:lowOk?q.bp:null,P:peakOk||src==='reference'?q.P:null}:q);
+  const w=hvWindows(C2,3,H1),ph=hvPhaseAt(now,c.H,H1,w),S=hvStats(C,3);
+  // drawdown zone: the screenshot's 78.6%-87% Fibonacci levels, plus a trend estimate from shrinking drawdowns
+  const zone=c.pp?[c.pp*(1-.87),c.pp*(1-.786)]:null;
+  let ddE=null;
+  if(S.dd.length>=2){
+    const n=S.dd.length,xs=S.dd.map((_,i)=>i),mx_=mean(xs),my=mean(S.dd),b=sum(xs.map((x,i)=>(x-mx_)*(S.dd[i]-my)))/(sum(xs.map(x=>(x-mx_)**2))||1);
+    ddE=cl_(my+b*(n-mx_),-.9,-.5)
+  }
+  const zoneE=ddE!=null&&c.pp?[c.pp*(1+ddE-.05),c.pp*(1+ddE+.05)]:null,dd=c.pp?p/c.pp-1:null;
+  const rec=(lowOk&&c.bp!=null&&c.pp)?[c.bp+.5*(c.pp-c.bp),c.bp+.618*(c.pp-c.bp)]:null;
+  // momentum on weekly closes (the screenshots use 5-day candles; weekly is the nearest interval the exchanges offer)
+  const cl=K&&K.length?K.map(k=>k.c):[];
+  if(cl.length)cl[cl.length-1]=p;
+  const r=cl.length>20?rsiArr(cl,14):[],fi=cl.length>20?ifish(cl):[],n=cl.length,rsiW=n?r[n-1]:null,fNow=n?fi[n-1]:null,fPrev=n>1?fi[n-2]:null,fMin=n>4?Math.min(...fi.slice(-4).filter(v=>v!=null)):null,fMax=n>4?Math.max(...fi.slice(-4).filter(v=>v!=null)):null;
+  const ma=ext.ma200d!=null?ext.ma200d:null,dist=ma?p/ma-1:null,mv=ext.mvrvPct,fg=ext.fng;
+  const buyC=[],sellC=[];
+  if(rsiW!=null&&rsiW<35)buyC.push(`weekly RSI ${rsiW.toFixed(0)} (oversold)`);
+  if(fNow!=null&&fPrev!=null&&fMin<=-.5&&fNow>fPrev)buyC.push(`IFISH turning up from ${fMin.toFixed(2)}`);
+  if(dist!=null&&dist<=-.25)buyC.push(`${(-dist*100).toFixed(0)}% below the 200-day average`);
+  if(mv!=null&&mv<.2)buyC.push('on-chain MVRV in its cheapest 20%');
+  if(fg!=null&&fg<=25)buyC.push(`extreme fear (${fg})`);
+  if(rsiW!=null&&rsiW>70)sellC.push(`weekly RSI ${rsiW.toFixed(0)} (overbought)`);
+  if(fNow!=null&&fPrev!=null&&fMax>=.9&&fNow<fPrev)sellC.push(`IFISH turning down from ${fMax.toFixed(2)}`);
+  if(dist!=null&&dist>=.6)sellC.push(`${(dist*100).toFixed(0)}% above the 200-day average`);
+  if(mv!=null&&mv>.85)sellC.push('on-chain MVRV in its most expensive 15%');
+  if(fg!=null&&fg>=75)sellC.push(`extreme greed (${fg})`);
+  const inZone=zone&&p<=zone[1]*1.05,inZoneE=zoneE&&p<=zoneE[1]*1.05;
+  let sc=HVPH[ph].s;
+  if(ph==='buy'||ph==='buyA'||ph==='acc')sc+=(inZone?.2:inZoneE?.1:0)+Math.min(.3,.1*buyC.length);
+  if(ph==='sell'||ph==='sellA')sc-=Math.min(.3,.1*sellC.length);
+  sc=cl_(sc,-1,1);
+  const strong=(ph==='buy'&&(inZone||(inZoneE&&buyC.length>=1)||buyC.length>=2))?'buy':(ph==='sell'&&sellC.length>=2)?'sell':null;
+  const day=hvDays(c.H,now),len=hvDays(c.H,H1);
+  return{ok:true,t:now,p,ph,lab:HVPH[ph].lab,act:HVPH[ph].act,col:HVPH[ph].col,score:+sc.toFixed(3),strong,day,len,H0:c.H,H1,h1src:h1&&h1.src||'estimate',w,peak:{t:c.P,p:c.pp,ok:peakOk,src},low:c.B!=null?{t:c.B,p:c.bp,ok:lowOk}:null,dd,zone,zoneE,ddE,inZone:!!inZone,inZoneE:!!inZoneE,rec,rsiW,ifish:fNow,fiArr:fi,dist,buyC,sellC,stats:S,cycles:C}
+}
+// Walk-forward check of the timing rules on past cycles: each window only uses cycles that were complete at the time.
+function hcBacktest(K){
+  const C=HVC,out=[],avg=(a,b)=>{
+    if(!K||!K.length)return null;
+    const r=K.filter(k=>k.t>=a&&k.t<=b);
+    return r.length?mean(r.map(k=>k.c)):null
+  };
+  for(let k=1;k<3;k++){
+    const c=C[k],wPk=hvWindows(C.map((q,i)=>i===k?{...q,B:null}:q),k,C[k+1].H),wB=hvWindows(C,k,C[k+1].H);
+    const peakHit=wPk.sell?c.P>=wPk.sell[0]&&c.P<=wPk.sell[1]:null,lowHit=wB.buy?c.B>=wB.buy[0]&&c.B<=wB.buy[1]:null;
+    const nx=C[k+1],wN=hvWindows(C,k+1,null),buyAvg=wB.buy?avg(wB.buy[0],wB.buy[1]):null,sellAvg=wN.sell?avg(wN.sell[0],wN.sell[1]):null;
+    out.push({k,h:c.h,peak:{d:c.pk,win:wPk.sell||null,hit:peakHit},low:{d:c.bt,win:wB.buy||null,hit:lowHit},trade:buyAvg&&sellAvg?{buy:buyAvg,sell:sellAvg,ret:sellAvg/buyAvg-1,sellWin:wN.sell}:null,next:nx.h})
+  }
+  const w3=hvWindows(C,3,null);
+  out.push({k:3,h:C[3].h,peak:{d:C[3].pk,win:w3.sell||null,hit:w3.sell?C[3].P>=w3.sell[0]&&C[3].P<=w3.sell[1]:null},low:null,trade:null});
+  return out
+}
+async function hcLoad(a,now){
+  if(a.s!=='BTC')return;
+  now=now||Date.now();
+  let K=null;
+  try{
+    K=await chartData(a,'1w')
+  }catch(e){
+  }
+  if(K)HCK=K.map(k=>({t:k.t,o:k.o,h:k.h,l:k.l,c:k.c}));
+  const R=RAW[a.s],p=R?+R.t.lastPrice:(HCK&&HCK.length?HCK[HCK.length-1].c:null);
+  if(!p)return;
+  let h1=null;
+  try{
+    h1=await hvNext(now)
+  }catch(e){
+  }
+  const D=R&&R.k1?R.k1.map(k=>k.c):[],ma200d=D.length>=200?mean(D.slice(-200)):null,ch=CHN[a.s]||{};
+  HC=hcCompute(HCK,p,now,h1,{ma200d,mvrvPct:ch.mvrvPct,fng:CTX.fng,d1:R&&R.k1?R.k1.map(k=>({t:k.t,h:k.h,l:k.l})):null});
+  HC.bt=hcBacktest(HCK);
+  hcAlerts(HC,now).forEach(m=>notify(m,'hc'))
+}
+const hvFmt=t=>new Date(t).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+const hvRng=w=>w?hvFmt(w[0])+' – '+hvFmt(w[1]):'n/a';
+const hvUsd=v=>v==null?'n/a':'$'+Math.round(v).toLocaleString('en-US');
+// Phone alerts: one message when the phase changes (window approaching, open, closed), one when price and momentum
+// confirm the window, and a first status message after installing v6.3.
+function hcAlerts(X,now){
+  const S=ST_.hc||(ST_.hc={}),out=[];
+  if(!X||!X.ok)return out;
+  const zt=X.zone?`${hvUsd(X.zone[0])}–${hvUsd(X.zone[1])}`:'n/a',ddT=X.dd!=null?`${(-X.dd*100).toFixed(0)}% below the cycle peak`:'';
+  const msg={
+    buyA:`BTC halving cycle: the historical BUY window opens in about ${Math.max(1,hvDays(now,X.w.buy[0]))} days (${hvRng(X.w.buy)}). Price ${hvUsd(X.p)}, ${ddT}. Past cycle lows were 77-87% below the peak (zone ${zt}).`,
+    buy:`BTC halving cycle: historical BUY window is open until ${X.w.buy?hvFmt(X.w.buy[1]):'n/a'}. Price ${hvUsd(X.p)}, ${ddT}; past lows ${zt}. Accumulate in steps rather than all at once.`,
+    acc:`BTC halving cycle: the buy window has closed. Pre-halving accumulation phase until the next halving (${hvFmt(X.H1)}). In past cycles price rose about 175-330% from the low into the halving.`,
+    halv:`BTC halving cycle: halving period (next halving about ${hvFmt(X.H1)}).`,
+    bull:`BTC halving cycle: post-halving bull phase. Historical sell window ${hvRng(X.w.sell)}.`,
+    sellA:`BTC halving cycle: the historical SELL window opens in about ${X.w.sell?Math.max(1,hvDays(now,X.w.sell[0])):'?'} days (${hvRng(X.w.sell)}). Past peaks came 526-548 days after the halving.`,
+    sell:`BTC halving cycle: historical SELL window is open until ${X.w.sell?hvFmt(X.w.sell[1]):'n/a'}. Consider taking profits in steps. Price ${hvUsd(X.p)}.`,
+    bear:`BTC halving cycle: the sell window has closed; bear phase. Historical buy window ${hvRng(X.w.buy)}.`
+  };
+  if(!S.init){
+    out.push(`BTC halving cycle indicator is now active. Current phase: ${X.lab} (day ${X.day} of about ${X.len}). ${X.act}. ${X.w.buy?'Buy window '+hvRng(X.w.buy)+'.':''} Price ${hvUsd(X.p)}${ddT?', '+ddT:''}.`);
+    S.init=1
+  }else if(S.ph&&S.ph!==X.ph)out.push(msg[X.ph]);
+  if(X.strong&&S.strong!==X.strong)out.push(X.strong==='buy'?`BTC halving cycle: BUY confluence. Timing window open and ${[X.inZone?'price in the historical low zone '+zt:X.inZoneE?'price in the trend-adjusted low zone':null,...X.buyC].filter(Boolean).join(', ')}. Historical timing, not a guarantee.`:`BTC halving cycle: SELL confluence. Timing window open and ${X.sellC.join(', ')}. Historical timing, not a guarantee.`);
+  const L=S.log||(S.log=[]);
+  if(!L.length||L[L.length-1].ph!==X.ph)L.push({t:now,ph:X.ph,d:X.day,p:+X.p.toPrecision(6)});
+  S.log=L.slice(-40);
+  S.ph=X.ph;
+  S.strong=X.strong||null;
+  S.t=now;
+  return out
+}
 // ===== sample investment portfolio (paper trading) =====
 const PF_FEE=.0015,usdf=v=>(v<0?'-':'')+'$'+Math.round(Math.abs(v)).toLocaleString('en-US');
 const pfNew=init=>({cash:init,pos:{},fees:0,trades:[],real:{}});
@@ -2959,6 +3219,7 @@ function cidExport(){
       const q=patBest(a.s,iv);
       return q&&q.quality>=55&&!['forming','inside'].includes(q.state)?{tf:iv,n:q.name,st:patLbl(q),q:q.quality,lv:+q.level.toPrecision(6),tg:+q.target.toPrecision(6),sp:+q.stop.toPrecision(6),d:Math.sign(patScore(q)||0)}:null
     }).filter(Boolean);
+    if(a.s==='BTC'&&HC.ok)assets[a.s].hc={ph:HC.ph,lab:HC.lab,act:HC.act,day:HC.day,len:HC.len,h1:new Date(HC.H1).toISOString().slice(0,10),buy:HC.w.buy?HC.w.buy.map(t=>new Date(t).toISOString().slice(0,10)):null,sell:HC.w.sell?HC.w.sell.map(t=>new Date(t).toISOString().slice(0,10)):null,dd:HC.dd==null?null:+HC.dd.toFixed(3),zone:HC.zone?HC.zone.map(v=>Math.round(v)):null,strong:HC.strong,score:HC.score};
     snap[a.s]={p:x.p,fr:x.fl==null?null:x.fl/100,oi:oi?+oi.sumOpenInterestValue:null,tl:x.topr,gl:x.gr,tk:tk?+tk.buySellRatio:null,pm:x.prem,imb:+x.imb.toFixed(4)}
   }
   return{cid1:ST_,cid_al:AL,latest:{updated:new Date().toISOString(),errors:LASTERR,assets,cov:{deriv:Object.values(snap).filter(q=>q.fr!=null||q.oi!=null||q.tl!=null).length,n:Object.keys(snap).length,fund:Object.values(snap).filter(q=>q.fr!=null).length,oi:Object.values(snap).filter(q=>q.oi!=null).length,ls:Object.values(snap).filter(q=>q.gl!=null).length,spotFb:Object.values(assets).filter(q=>q.src&&q.src.spot!=='binance').length,calls:MK.calls,paused:Object.keys(MK.health).filter(mkPaused)},sync:SY.applied||null},snap:{t:Date.now(),a:snap},notes:window.__NOTES,health:hExp()}
@@ -3269,7 +3530,7 @@ const MXS={
   MT:{x:[['votes',.55],['dp55',.25],['gM',.2]],y:[['m30',.55],['f30',.25],['gS',.2]],ya:[['b55',.3]]},
   LT:{x:[['votes',.5],['slope',.35],['ext',.15]],y:[['m90',.7],['f30',.3]],ya:[['b90',.3]]}
 };
-const MXX={ST:{x:['val','vw','ctx'],y:['fund','oi','book','top','crowd','basis','lev','sfp4','sfph','pat4']},MT:{x:['val','avw','ctx','chain','q200','mvrv'],y:['fund','oi','top','crowd','lev','sfp1','sfp4','pat1','pat4']},LT:{x:['q200','mvrv','chain','ctx'],y:[]}};
+const MXX={ST:{x:['val','vw','ctx'],y:['fund','oi','book','top','crowd','basis','lev','sfp4','sfph','pat4']},MT:{x:['val','avw','ctx','chain','q200','mvrv'],y:['fund','oi','top','crowd','lev','sfp1','sfp4','pat1','pat4']},LT:{x:['q200','mvrv','chain','ctx','hc'],y:[]}};
 const MXC={},XD={};
 let MX={},MXB={key:'',th:{},res:{}};
 const wavg=L=>{
@@ -3355,6 +3616,7 @@ function mxExtra(x,hz,ax){
   let wa=0,wt=0;
   for(const k of ks){
     const ww=w[k]||.05,v=x.comp[k];
+    if(k==='hc'&&v===undefined)continue;
     wt+=ww;
     if(v==null||!isFinite(v))continue;
     L.push({k,v,w:ww});
@@ -3621,4 +3883,4 @@ async function srvKick(now){
     return'failed'
   }
 }
-const CID_ENGINE_VER='6.2';
+const CID_ENGINE_VER='6.3';
