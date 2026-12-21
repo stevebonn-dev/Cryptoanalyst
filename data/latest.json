@@ -1,26 +1,26 @@
 {
- "updated": "2026-12-20T22:27:45.407600+00:00",
+ "updated": "2026-12-21T02:10:41.630617+00:00",
  "errors": [],
  "assets": {
   "BTC": {
-   "p": 46400.31,
-   "chg": -1.549,
+   "p": 46046.45,
+   "chg": -1.617,
    "score": {
-    "ST": 0.092,
-    "MT": -0.16,
-    "LT": 0
+    "ST": 0.185,
+    "MT": -0.152,
+    "LT": 0.017
    },
-   "pUp": 50,
+   "pUp": 54,
    "G": {
     "ST": {
      "s": 0,
-     "g": 0.0955,
+     "g": 0.1553,
      "th": 0.129,
      "cf": null
     },
     "MT": {
      "s": -1,
-     "g": -0.6153,
+     "g": -0.6353,
      "th": 0.15,
      "cf": null
     }
@@ -35,8 +35,8 @@
     "trd": "Take profits on bounces",
     "risk": "Medium"
    },
-   "S1": 46058.007875,
-   "R1": 47126.545,
+   "S1": 45751.423308218575,
+   "R1": 46323.68100000001,
    "src": {
     "spot": "binance",
     "der": {
@@ -47,18 +47,18 @@
    "mx": {
     "ST": {
      "a": "TRIM",
-     "x": -0.502,
-     "y": 0.055
+     "x": -0.54,
+     "y": 0.148
     },
     "MT": {
-     "a": "TRIM",
-     "x": -0.58,
-     "y": -0.244
+     "a": "SELL",
+     "x": -0.589,
+     "y": -0.281
     },
     "LT": {
      "a": "SELL",
-     "x": -0.366,
-     "y": -0.522
+     "x": -0.369,
+     "y": -0.525
     }
    },
    "via": "prices from Binance · derivatives from Kraken Futures",
@@ -66,12 +66,22 @@
     {
      "tf": "4h",
      "n": "Bull flag",
-     "st": "about to break",
-     "q": 75,
-     "lv": 47126.5,
-     "tg": 51898.8,
-     "sp": 46333.9,
+     "st": "retesting the break",
+     "q": 67,
+     "lv": 46323.7,
+     "tg": 50088.2,
+     "sp": 45940,
      "d": 1
+    },
+    {
+     "tf": "1d",
+     "n": "Bear flag",
+     "st": "retest held",
+     "q": 65,
+     "lv": 48245.6,
+     "tg": 24475.3,
+     "sp": 52123.5,
+     "d": -1
     }
    ],
    "hc": {
@@ -89,7 +99,7 @@
      "2025-08-29",
      "2025-11-19"
     ],
-    "dd": -0.632,
+    "dd": -0.635,
     "zone": [
      16406,
      27007
@@ -99,24 +109,24 @@
    }
   },
   "ETH": {
-   "p": 1537.87,
-   "chg": -1.355,
+   "p": 1515.45,
+   "chg": -2.73,
    "score": {
-    "ST": 0.155,
-    "MT": -0.107,
-    "LT": -0.04
+    "ST": 0.229,
+    "MT": -0.019,
+    "LT": -0.014
    },
-   "pUp": 55,
+   "pUp": 59,
    "G": {
     "ST": {
      "s": 0,
-     "g": 0.3283,
+     "g": 0.235,
      "th": 0.448,
      "cf": null
     },
     "MT": {
      "s": -1,
-     "g": -0.7205,
+     "g": -0.7506,
      "th": 0.361,
      "cf": null
     }
@@ -131,8 +141,8 @@
     "trd": "Wait",
     "risk": "High"
    },
-   "S1": 1522.852142857143,
-   "R1": 1546.94,
+   "S1": 1450.0928125,
+   "R1": 1521.8537997369222,
    "src": {
     "spot": "binance",
     "der": {
@@ -143,18 +153,18 @@
    "mx": {
     "ST": {
      "a": "HOLD",
-     "x": -0.135,
-     "y": 0.153
+     "x": -0.247,
+     "y": 0.257
     },
     "MT": {
      "a": "TRIM",
-     "x": -0.513,
-     "y": -0.117
+     "x": -0.526,
+     "y": -0.116
     },
     "LT": {
      "a": "SELL",
-     "x": -0.368,
-     "y": -0.512
+     "x": -0.367,
+     "y": -0.514
     }
    },
    "via": "prices from Binance · derivatives from Kraken Futures",
@@ -163,33 +173,33 @@
      "tf": "4h",
      "n": "Bull flag",
      "st": "about to break",
-     "q": 74,
-     "lv": 1553.32,
-     "tg": 1795.26,
-     "sp": 1522.85,
+     "q": 87,
+     "lv": 1551.95,
+     "tg": 1793.89,
+     "sp": 1522.29,
      "d": 1
     }
    ]
   },
   "SOL": {
-   "p": 59.55,
-   "chg": -1.03,
+   "p": 59.04,
+   "chg": -1.304,
    "score": {
-    "ST": 0.085,
-    "MT": -0.131,
-    "LT": -0.192
+    "ST": 0.201,
+    "MT": -0.079,
+    "LT": -0.178
    },
-   "pUp": 51,
+   "pUp": 55,
    "G": {
     "ST": {
      "s": 0,
-     "g": 0.1554,
+     "g": 0.1369,
      "th": 0.444,
      "cf": null
     },
     "MT": {
      "s": -1,
-     "g": -0.6093,
+     "g": -0.6268,
      "th": 0.255,
      "cf": null
     }
@@ -201,11 +211,11 @@
    },
    "advice": {
     "inv": "Be cautious",
-    "trd": "Take profits on bounces",
+    "trd": "Wait",
     "risk": "High"
    },
-   "S1": 58.383125,
-   "R1": 62.5,
+   "S1": 58.77989171141919,
+   "R1": 59.61399999999999,
    "src": {
     "spot": "binance",
     "der": {
@@ -216,42 +226,53 @@
    "mx": {
     "ST": {
      "a": "TRIM",
-     "x": -0.349,
-     "y": 0.067
+     "x": -0.413,
+     "y": 0.161
     },
     "MT": {
      "a": "TRIM",
-     "x": -0.631,
-     "y": -0.136
+     "x": -0.638,
+     "y": -0.129
     },
     "LT": {
      "a": "SELL",
      "x": -0.548,
-     "y": -0.463
+     "y": -0.464
     }
    },
    "via": "prices from Binance · derivatives from Kraken Futures",
-   "pt": []
+   "pt": [
+    {
+     "tf": "4h",
+     "n": "Bull flag",
+     "st": "retesting the break",
+     "q": 58,
+     "lv": 59.614,
+     "tg": 66.294,
+     "sp": 58.5732,
+     "d": 1
+    }
+   ]
   },
   "XRP": {
-   "p": 0.7795,
-   "chg": -1.839,
+   "p": 0.7708,
+   "chg": -1.846,
    "score": {
-    "ST": 0.07,
-    "MT": -0.198,
-    "LT": -0.324
+    "ST": 0.195,
+    "MT": -0.126,
+    "LT": -0.291
    },
-   "pUp": 49,
+   "pUp": 54,
    "G": {
     "ST": {
      "s": 0,
-     "g": 0.0068,
+     "g": 0.0537,
      "th": 0.449,
      "cf": null
     },
     "MT": {
      "s": -1,
-     "g": -0.8493,
+     "g": -0.8713,
      "th": 0.454,
      "cf": null
     }
@@ -266,8 +287,8 @@
     "trd": "Take profits on bounces",
     "risk": "Medium"
    },
-   "S1": 0.77,
-   "R1": 0.7846052083333334,
+   "S1": 0.7640529211184294,
+   "R1": 0.7766,
    "src": {
     "spot": "binance",
     "der": {
@@ -278,42 +299,53 @@
    "mx": {
     "ST": {
      "a": "TRIM",
-     "x": -0.39,
-     "y": -0.066
+     "x": -0.451,
+     "y": 0.081
     },
     "MT": {
      "a": "SELL",
-     "x": -0.639,
-     "y": -0.266
+     "x": -0.662,
+     "y": -0.259
     },
     "LT": {
      "a": "SELL",
-     "x": -0.608,
-     "y": -0.658
+     "x": -0.611,
+     "y": -0.674
     }
    },
    "via": "prices from Binance · derivatives from Kraken Futures",
-   "pt": []
+   "pt": [
+    {
+     "tf": "4h",
+     "n": "Bull flag",
+     "st": "retesting the break",
+     "q": 76,
+     "lv": 0.77699,
+     "tg": 0.85369,
+     "sp": 0.773387,
+     "d": 1
+    }
+   ]
   },
   "ONDO": {
-   "p": 0.1902,
-   "chg": -14.747,
+   "p": 0.1849,
+   "chg": -16.145,
    "score": {
-    "ST": -0.122,
-    "MT": -0.32,
-    "LT": -0.369
+    "ST": 0,
+    "MT": -0.306,
+    "LT": -0.374
    },
-   "pUp": 58,
+   "pUp": 48,
    "G": {
     "ST": {
      "s": -1,
-     "g": -0.3369,
+     "g": -0.3131,
      "th": 0.17,
      "cf": null
     },
     "MT": {
      "s": -1,
-     "g": -0.9087,
+     "g": -0.9171,
      "th": 0.154,
      "cf": null
     }
@@ -328,8 +360,8 @@
     "trd": "Take profits on bounces",
     "risk": "High"
    },
-   "S1": 0.188,
-   "R1": 0.1932,
+   "S1": 0.1818,
+   "R1": 0.1883,
    "src": {
     "spot": "binance",
     "der": {
@@ -340,53 +372,42 @@
    "mx": {
     "ST": {
      "a": "SELL",
-     "x": -0.769,
-     "y": -0.45
+     "x": -0.719,
+     "y": -0.378
     },
     "MT": {
      "a": "SELL",
-     "x": -0.82,
-     "y": -0.534
+     "x": -0.822,
+     "y": -0.498
     },
     "LT": {
      "a": "SELL",
-     "x": -0.639,
-     "y": -0.666
+     "x": -0.64,
+     "y": -0.675
     }
    },
    "via": "prices from Binance · derivatives from Kraken Futures",
-   "pt": [
-    {
-     "tf": "4h",
-     "n": "Bull flag",
-     "st": "retest failed",
-     "q": 77,
-     "lv": 0.22065,
-     "tg": 0.25125,
-     "sp": 0.217025,
-     "d": -1
-    }
-   ]
+   "pt": []
   },
   "SUI": {
-   "p": 0.5844,
-   "chg": -4.275,
+   "p": 0.5828,
+   "chg": -2.786,
    "score": {
-    "ST": 0.005,
-    "MT": -0.188,
-    "LT": -0.218
+    "ST": 0.014,
+    "MT": -0.15,
+    "LT": -0.194
    },
-   "pUp": 48,
+   "pUp": 49,
    "G": {
     "ST": {
      "s": 0,
-     "g": 0.0494,
+     "g": -0.0045,
      "th": 0.48,
      "cf": null
     },
     "MT": {
      "s": -1,
-     "g": -0.8192,
+     "g": -0.8197,
      "th": 0.26,
      "cf": null
     }
@@ -401,143 +422,8 @@
     "trd": "Take profits on bounces",
     "risk": "High"
    },
-   "S1": 0.5713343965941928,
-   "R1": 0.5899,
-   "src": {
-    "spot": "binance",
-    "der": {
-     "funding": "krakenf",
-     "premium": "krakenf"
-    }
-   },
-   "mx": {
-    "ST": {
-     "a": "TRIM",
-     "x": -0.316,
-     "y": -0.036
-    },
-    "MT": {
-     "a": "TRIM",
-     "x": -0.604,
-     "y": -0.178
-    },
-    "LT": {
-     "a": "SELL",
-     "x": -0.529,
-     "y": -0.495
-    }
-   },
-   "via": "prices from Binance · derivatives from Kraken Futures",
-   "pt": []
-  },
-  "SEI": {
-   "p": 0.03078,
-   "chg": -2.13,
-   "score": {
-    "ST": 0.202,
-    "MT": -0.132,
-    "LT": -0.242
-   },
-   "pUp": 54,
-   "G": {
-    "ST": {
-     "s": 0,
-     "g": 0.0171,
-     "th": 0.116,
-     "cf": null
-    },
-    "MT": {
-     "s": -1,
-     "g": -0.8007,
-     "th": 0.184,
-     "cf": null
-    }
-   },
-   "live": {
-    "ST": "avg 58/100 (n=7)",
-    "MT": "avg 22/100 (n=2)",
-    "LT": "pending (first result in ~13d)"
-   },
-   "advice": {
-    "inv": "Be cautious",
-    "trd": "Take profits on bounces",
-    "risk": "High"
-   },
-   "S1": 0.030640535714285714,
-   "R1": 0.03136,
-   "src": {
-    "spot": "binance",
-    "der": {
-     "funding": "krakenf",
-     "premium": "krakenf"
-    }
-   },
-   "mx": {
-    "ST": {
-     "a": "TRIM",
-     "x": -0.335,
-     "y": 0.05
-    },
-    "MT": {
-     "a": "TRIM",
-     "x": -0.649,
-     "y": -0.156
-    },
-    "LT": {
-     "a": "SELL",
-     "x": -0.59,
-     "y": -0.513
-    }
-   },
-   "via": "prices from Binance · derivatives from Kraken Futures",
-   "pt": [
-    {
-     "tf": "4h",
-     "n": "Bull flag",
-     "st": "broke out",
-     "q": 73,
-     "lv": 0.03082,
-     "tg": 0.03452,
-     "sp": 0.0306405,
-     "d": 1
-    }
-   ]
-  },
-  "HBAR": {
-   "p": 0.04731,
-   "chg": -3.053,
-   "score": {
-    "ST": 0.153,
-    "MT": -0.148,
-    "LT": -0.176
-   },
-   "pUp": 52,
-   "G": {
-    "ST": {
-     "s": 0,
-     "g": 0.2048,
-     "th": 0.251,
-     "cf": null
-    },
-    "MT": {
-     "s": -1,
-     "g": -0.6858,
-     "th": 0.336,
-     "cf": null
-    }
-   },
-   "live": {
-    "ST": "avg 50/100 (n=5)",
-    "MT": "avg 58/100 (n=3)",
-    "LT": "pending (first result in ~13d)"
-   },
-   "advice": {
-    "inv": "Be cautious",
-    "trd": "Take profits on bounces",
-    "risk": "High"
-   },
-   "S1": 0.04679729166666667,
-   "R1": 0.047499464285714284,
+   "S1": 0.5713168644086469,
+   "R1": 0.5883,
    "src": {
     "spot": "binance",
     "der": {
@@ -549,32 +435,145 @@
     "ST": {
      "a": "TRIM",
      "x": -0.344,
-     "y": 0.211
+     "y": 0.008
     },
     "MT": {
-     "a": "TRIM",
-     "x": -0.612,
-     "y": -0.024
+     "a": "SELL",
+     "x": -0.604,
+     "y": -0.172
     },
     "LT": {
      "a": "SELL",
-     "x": -0.572,
-     "y": -0.428
+     "x": -0.528,
+     "y": -0.489
     }
    },
    "via": "prices from Binance · derivatives from Kraken Futures",
-   "pt": [
-    {
-     "tf": "4h",
-     "n": "Bull flag",
-     "st": "retesting the break",
-     "q": 64,
-     "lv": 0.048215,
-     "tg": 0.053155,
-     "sp": 0.0474995,
-     "d": 1
+   "pt": []
+  },
+  "SEI": {
+   "p": 0.03026,
+   "chg": -2.888,
+   "score": {
+    "ST": 0.134,
+    "MT": -0.133,
+    "LT": -0.229
+   },
+   "pUp": 52,
+   "G": {
+    "ST": {
+     "s": 0,
+     "g": -0.012,
+     "th": 0.116,
+     "cf": null
+    },
+    "MT": {
+     "s": -1,
+     "g": -0.8092,
+     "th": 0.184,
+     "cf": null
     }
-   ]
+   },
+   "live": {
+    "ST": "avg 56/100 (n=8)",
+    "MT": "avg 22/100 (n=2)",
+    "LT": "pending (first result in ~13d)"
+   },
+   "advice": {
+    "inv": "Be cautious",
+    "trd": "Take profits on bounces",
+    "risk": "High"
+   },
+   "S1": 0.02998809314002248,
+   "R1": 0.03085,
+   "src": {
+    "spot": "binance",
+    "der": {
+     "funding": "krakenf",
+     "premium": "krakenf"
+    }
+   },
+   "mx": {
+    "ST": {
+     "a": "TRIM",
+     "x": -0.415,
+     "y": 0.049
+    },
+    "MT": {
+     "a": "SELL",
+     "x": -0.646,
+     "y": -0.153
+    },
+    "LT": {
+     "a": "SELL",
+     "x": -0.586,
+     "y": -0.528
+    }
+   },
+   "via": "prices from Binance · derivatives from Kraken Futures",
+   "pt": []
+  },
+  "HBAR": {
+   "p": 0.04696,
+   "chg": -2.248,
+   "score": {
+    "ST": 0.084,
+    "MT": -0.124,
+    "LT": -0.136
+   },
+   "pUp": 50,
+   "G": {
+    "ST": {
+     "s": 0,
+     "g": 0.0425,
+     "th": 0.351,
+     "cf": null
+    },
+    "MT": {
+     "s": -1,
+     "g": -0.6903,
+     "th": 0.336,
+     "cf": null
+    }
+   },
+   "live": {
+    "ST": "avg 50/100 (n=5)",
+    "MT": "avg 58/100 (n=3)",
+    "LT": "pending (first result in ~13d)"
+   },
+   "advice": {
+    "inv": "Hold, do not add",
+    "trd": "Take profits on bounces",
+    "risk": "Medium"
+   },
+   "S1": 0.04593625,
+   "R1": 0.0475253125,
+   "src": {
+    "spot": "binance",
+    "der": {
+     "funding": "krakenf",
+     "premium": "krakenf"
+    }
+   },
+   "mx": {
+    "ST": {
+     "a": "TRIM",
+     "x": -0.382,
+     "y": 0.225
+    },
+    "MT": {
+     "a": "TRIM",
+     "x": -0.61,
+     "y": -0.044
+    },
+    "LT": {
+     "a": "SELL",
+     "x": -0.565,
+     "y": -0.448
+    }
+   },
+   "via": "prices from Binance · derivatives from Kraken Futures",
+   "pt": []
   }
  },
  "cov": {
